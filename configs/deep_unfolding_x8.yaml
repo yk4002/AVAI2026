@@ -1,0 +1,48 @@
+# configs/deep_unfolding_x8.yaml
+# Deep Unfolding (USRNet-style) trained for x8 bicubic SR on DIV2K.
+#
+# lr_generation: "online"  — LR is created on-the-fly from HR patches using a
+#   random blur kernel + stride downsample + Gaussian noise (USRNet training protocol).
+#   At validation time an identity kernel and sigma=0 are used with the official
+#   pre-downloaded DIV2K LR bicubic x8 images (see docs/DATA_SETUP.md).
+#
+# Adjust batch_size / num_workers to match your lab GPU.
+
+dataset:
+  root: "data/DIV2K"
+  scale: 8
+  lr_generation: "online"      # generate LR during training (deep unfolding protocol)
+  patch_size: 128              # HR patch; LR patch = 128 / 8 = 16 pixels
+  patches_per_epoch: 4000
+  # Degradation parameters used by USRNetTrainDataset
+  sigma_range: [0.0, 0.098]   # noise std range on [0,1] scale  (0.098 ≈ 25/255)
+  iso_sigma_range: [0.7, 2.0]
+  aniso_sigma_range: [0.6, 3.2]
+  motion_length_range: [3.0, 7.0]
+
+training:
+  device: "cuda"
+  seed: 42
+  batch_size: 8
+  num_workers: 4
+  total_iters: 100000
+  learning_rate: 0.0001
+  log_every: 100
+  val_every: 5000
+  save_every: 10000
+  resume: null                 # set to a .pth path to resume (e.g. "checkpoints/deep_unfolding_x8/latest.pth")
+  mixed_precision: true
+
+model:
+  name: "deep_unfolding"
+  n_iter: 6                   # number of unrolled iterations (8 in original USRNet; 6 is simpler)
+  h_nc: 32                    # HyPaNet hidden channels (64 in original; 32 is simpler)
+  in_nc: 4                    # ResUNet input channels: 3 RGB + 1 beta hyper-param map
+  out_nc: 3
+  nc: [32, 64, 128, 256]      # ResUNet feature widths (halved from original [64,128,256,512])
+  kernel_size: 25             # blur kernel spatial size (25×25)
+  kernel_sigma: 1.6           # sigma of fixed Gaussian used at validation time
+
+output:
+  checkpoints: "checkpoints/deep_unfolding_x8"
+  logs: "logs/deep_unfolding_x8"

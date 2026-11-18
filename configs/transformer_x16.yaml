@@ -1,0 +1,51 @@
+# configs/transformer_x16.yaml
+# Transformer-based SR for x16 (Experiment C).
+#
+# WHAT CHANGES vs x8:
+#   - scale: 16
+#   - patch_size: 256  — LR = 256/16 = 16 pixels (2×2 windows).
+#   - batch_size: 2   — large HR patches and attention both use VRAM; reduce if OOM.
+#   - Upsampler head must output x16 instead of x8.
+#     For PixelShuffle: replace x8 head (1 PixelShuffle(8) or 3×PixelShuffle(2))
+#     with x16 (4×PixelShuffle(2)).
+#     See src/models/transformer.py TODO(me) for guidance.
+#
+# HR TARGET for x16: the SAME original HR image.
+# x16 LR = x8 LR downscaled by 2 via src/data/degradation.py:downscale_x2.
+
+dataset:
+  root: "data/DIV2K"
+  scale: 16
+  lr_generation: "preloaded"
+  patch_size: 256
+  patches_per_epoch: 4000
+
+training:
+  device: "cuda"
+  seed: 42
+  batch_size: 2
+  num_workers: 4
+  total_iters: 100000
+  learning_rate: 0.0002
+  lr_scheduler:
+    type: "step"
+    step: 50000
+    gamma: 0.5
+  log_every: 100
+  val_every: 5000
+  save_every: 10000
+  resume: null
+  mixed_precision: false
+
+model:
+  name: "transformer"
+  embed_dim: 64
+  depths: [4, 4, 4, 4]
+  num_heads: [4, 4, 4, 4]
+  window_size: 8
+  mlp_ratio: 2.0
+  upsampler: "pixelshuffle"
+
+output:
+  checkpoints: "checkpoints/transformer_x16"
+  logs: "logs/transformer_x16"

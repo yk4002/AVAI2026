@@ -1,0 +1,48 @@
+# configs/gan_x16.yaml
+# Simple GAN for x16 SR (Experiment C).
+#
+# WHAT CHANGES vs x8:
+#   - scale: 16
+#   - patch_size: 256  — LR = 256/16 = 16 pixels.
+#   - batch_size: 4   — larger HR patches.
+#   - Generator must output x16: add a FOURTH x2 upsample step in SRGenerator.forward().
+#     See src/models/gan.py TODO(me) for guidance.
+#   - Discriminator and losses are unchanged.
+#
+# HR TARGET for x16 evaluation: the SAME original HR image.
+# x16 LR = x8 LR downscaled by 2 via src/data/degradation.py:downscale_x2.
+
+dataset:
+  root: "data/DIV2K"
+  scale: 16
+  lr_generation: "preloaded"  # load pre-generated x16 LR (created by downscale_x2 of x8 LR)
+  patch_size: 256
+  patches_per_epoch: 4000
+
+training:
+  device: "cuda"
+  seed: 42
+  batch_size: 4
+  num_workers: 4
+  total_iters: 100000
+  g_learning_rate: 0.0001
+  d_learning_rate: 0.0001
+  log_every: 100
+  val_every: 5000
+  save_every: 10000
+  resume: null
+  mixed_precision: true
+
+model:
+  name: "gan"
+  nf: 64
+  nb: 16
+  gc: 32
+  loss_weights:
+    pixel: 1.0
+    perceptual: 0.1
+    adversarial: 0.005
+
+output:
+  checkpoints: "checkpoints/gan_x16"
+  logs: "logs/gan_x16"

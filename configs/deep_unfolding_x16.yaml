@@ -1,0 +1,53 @@
+# configs/deep_unfolding_x16.yaml
+# Deep Unfolding for x16 SR (Experiment C).
+#
+# WHAT CHANGES vs x8:
+#   - scale: 16  — the DataNet FFT operations scale automatically with sf.
+#   - patch_size: 256  — larger HR patch so LR = 256/16 = 16 pixels (same as x8 LR).
+#   - batch_size: 4   — larger HR patches require more VRAM; halved from x8.
+#   - The ResUNet now upsamples from (H/16, W/16) to (H, W).
+#     The network architecture itself does not change — it operates at HR resolution
+#     inside the data-consistency loop regardless of scale.
+#   - Train from scratch; fine-tuning from an x8 checkpoint is possible but not
+#     guaranteed to converge quickly because the upsampling factor doubles.
+#
+# HR TARGET for x16 evaluation: the SAME original HR image (not re-generated).
+# x16 LR = x8 LR downscaled by 2 via src/data/degradation.py:downscale_x2.
+
+dataset:
+  root: "data/DIV2K"
+  scale: 16
+  lr_generation: "online"
+  patch_size: 256              # HR patch; LR patch = 256 / 16 = 16 pixels
+  patches_per_epoch: 4000
+  sigma_range: [0.0, 0.098]
+  iso_sigma_range: [0.7, 2.0]
+  aniso_sigma_range: [0.6, 3.2]
+  motion_length_range: [3.0, 7.0]
+
+training:
+  device: "cuda"
+  seed: 42
+  batch_size: 4
+  num_workers: 4
+  total_iters: 100000
+  learning_rate: 0.0001
+  log_every: 100
+  val_every: 5000
+  save_every: 10000
+  resume: null
+  mixed_precision: true
+
+model:
+  name: "deep_unfolding"
+  n_iter: 6
+  h_nc: 32
+  in_nc: 4
+  out_nc: 3
+  nc: [32, 64, 128, 256]
+  kernel_size: 25
+  kernel_sigma: 1.6
+
+output:
+  checkpoints: "checkpoints/deep_unfolding_x16"
+  logs: "logs/deep_unfolding_x16"
