@@ -26,6 +26,7 @@ training:
 
 model:
   name: "transformer"
+  scale: 16
   dim: 60
   n_blocks: 6
   n_heads: 4

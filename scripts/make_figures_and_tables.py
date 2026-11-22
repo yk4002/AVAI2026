@@ -168,49 +168,83 @@ def _load_train_log(log_path: Path) -> dict:
         return {}
 
     is_gan = "train/g_loss" in fieldnames
-    primary_col = "train/g_loss" if is_gan else "train/loss"
-    secondary_col = "train/d_loss" if is_gan else "train/lr"
+    loss_col = "train/g_loss" if is_gan else "train/loss"
 
-    if primary_col not in fieldnames:
+    if loss_col not in fieldnames and "val/psnr" not in fieldnames:
         return {}
+
+    # Fixed-column logs (new Logger) have a dedicated val/psnr column; blank = train row
+    has_dedicated_val_col = "val/psnr" in fieldnames
 
     train_steps: list[int] = []
     train_loss:  list[float] = []
     d_loss:      list[float] = []
     val_steps:   list[int] = []
+    val_loss:    list[float] = []
     val_psnr:    list[float] = []
     val_ssim:    list[float] = []
 
     for row in rows:
         try:
             step = int(row["step"])
-            v1 = float(row[primary_col])
         except (ValueError, KeyError):
             continue
 
-        if v1 > 5:
-            # Val row: v1 = PSNR (>10 for any reasonable SR model),
-            # v2 = SSIM (0.3–1.0 range, also > LR value of ≤1e-4)
-            val_steps.append(step)
-            val_psnr.append(v1)
-            try:
-                val_ssim.append(float(row.get(secondary_col, "")))
-            except (ValueError, TypeError):
-                pass
-        else:
-            # Training row
-            train_steps.append(step)
-            train_loss.append(v1)
-            if is_gan:
+        if has_dedicated_val_col:
+            psnr_raw = row.get("val/psnr", "").strip()
+            if psnr_raw:
                 try:
-                    d_loss.append(float(row.get(secondary_col, "")))
+                    val_steps.append(step)
+                    val_psnr.append(float(psnr_raw))
+                    ssim_raw = row.get("val/ssim", "").strip()
+                    if ssim_raw:
+                        val_ssim.append(float(ssim_raw))
+                    vloss_raw = row.get("val/loss", "").strip()
+                    if vloss_raw:
+                        val_loss.append(float(vloss_raw))
+                except ValueError:
+                    pass
+            else:
+                try:
+                    loss_raw = row.get(loss_col, "").strip()
+                    if not loss_raw:
+                        continue
+                    train_steps.append(step)
+                    train_loss.append(float(loss_raw))
+                    if is_gan:
+                        d_raw = row.get("train/d_loss", "").strip()
+                        d_loss.append(float(d_raw) if d_raw else float("nan"))
+                except ValueError:
+                    pass
+        else:
+            # Legacy format: val rows written into train columns;
+            # PSNR (>5 dB) distinguishes them from L1 loss (<1.0).
+            secondary_col = "train/d_loss" if is_gan else "train/lr"
+            try:
+                v1 = float(row[loss_col])
+            except (ValueError, KeyError):
+                continue
+            if v1 > 5:
+                val_steps.append(step)
+                val_psnr.append(v1)
+                try:
+                    val_ssim.append(float(row.get(secondary_col, "")))
                 except (ValueError, TypeError):
-                    d_loss.append(float("nan"))
+                    pass
+            else:
+                train_steps.append(step)
+                train_loss.append(v1)
+                if is_gan:
+                    try:
+                        d_loss.append(float(row.get(secondary_col, "")))
+                    except (ValueError, TypeError):
+                        d_loss.append(float("nan"))
 
     result: dict = {
         "train_steps": train_steps,
         "train_loss":  train_loss,
         "val_steps":   val_steps,
+        "val_loss":    val_loss,
         "val_psnr":    val_psnr,
         "val_ssim":    val_ssim,
         "is_gan":      is_gan,
@@ -280,12 +314,14 @@ def plot_4_1_comparison(summary: dict, methods: list, out_dir: Path) -> None:
 # ---------------------------------------------------------------------------
 
 def plot_4_1_training_curves(log_dir: Path, methods: list, out_dir: Path) -> None:
-    """Training loss and validation PSNR curves for all methods.
+    """Two figures: generalisation gap (train+val loss) and val PSNR convergence.
+
+    For GAN a separate figure shows generator and discriminator loss.
 
     Args:
         log_dir: Root logs directory (expects logs/<method>_x8/train_log.csv).
         methods: Ordered list of method names.
-        out_dir: Directory to write 4_1_training_curves.png.
+        out_dir: Directory to write 4_1_training_curves.png and 4_1_gan_losses.png.
     """
     logs: dict = {}
     for m in methods:
@@ -297,52 +333,37 @@ def plot_4_1_training_curves(log_dir: Path, methods: list, out_dir: Path) -> Non
         print("  [SKIP] 4_1_training_curves — no training logs found.")
         return
 
-    has_val = any(len(d["val_steps"]) > 1 for d in logs.values())
-    n_cols = 3 if (has_val and any(d["is_gan"] for d in logs.values())) else (2 if has_val else 1)
-    fig, axes = plt.subplots(1, n_cols, figsize=(5 * n_cols, 4))
+    has_val_loss = any(len(d["val_loss"]) > 1 for d in logs.values())
+    has_val_psnr = any(len(d["val_steps"]) > 1 for d in logs.values())
+    n_cols = 1 + int(has_val_psnr)
+
+    fig, axes = plt.subplots(1, n_cols, figsize=(6 * n_cols, 4.5))
     if n_cols == 1:
         axes = [axes]
     fig.suptitle("Training Curves (x8)", fontweight="bold")
 
-    # --- (a) Training loss ---
+    # --- (a) Generalisation gap: train loss + val loss on same axis ---
     ax_loss = axes[0]
     for m, d in logs.items():
         if d["train_steps"]:
-            steps = d["train_steps"]
-            loss  = d["train_loss"]
-            ax_loss.plot(steps, loss, label=METHOD_LABELS[m],
+            ax_loss.plot(d["train_steps"], d["train_loss"],
+                         label=f"{METHOD_LABELS[m]} train",
                          color=COLORS[m], linewidth=1.0, alpha=0.85)
+        if has_val_loss and len(d["val_loss"]) > 1:
+            ax_loss.plot(d["val_steps"], d["val_loss"],
+                         label=f"{METHOD_LABELS[m]} val",
+                         color=COLORS[m], linewidth=1.5, linestyle="--",
+                         marker="o", markersize=3, alpha=0.9)
     ax_loss.set_xlabel("Iteration")
     ax_loss.set_ylabel("L1 Loss")
-    ax_loss.set_title("(a) Training Loss")
-    ax_loss.legend()
+    ax_loss.set_title("(a) Train vs Val Loss (generalisation gap)")
+    ax_loss.legend(fontsize=7)
     ax_loss.grid(True, alpha=0.25)
     ax_loss.yaxis.set_major_formatter(mticker.FormatStrFormatter("%.3f"))
 
-    # --- (b) GAN D-loss (only if GAN log present) ---
-    gan_logs = {m: d for m, d in logs.items() if d["is_gan"]}
-    if n_cols >= 3 and gan_logs:
-        ax_d = axes[1]
-        for m, d in gan_logs.items():
-            if d.get("d_loss"):
-                valid = [(s, v) for s, v in zip(d["train_steps"], d["d_loss"])
-                         if not np.isnan(v)]
-                if valid:
-                    ss, vs = zip(*valid)
-                    ax_d.plot(ss, vs, label=f"{METHOD_LABELS[m]} D", linestyle="--",
-                              color=COLORS[m], linewidth=1.0, alpha=0.85)
-        ax_d.set_xlabel("Iteration")
-        ax_d.set_ylabel("Discriminator Loss")
-        ax_d.set_title("(b) GAN Discriminator Loss")
-        ax_d.legend()
-        ax_d.grid(True, alpha=0.25)
-        val_ax_idx = 2
-    else:
-        val_ax_idx = 1
-
-    # --- Validation PSNR ---
-    if has_val and len(axes) > val_ax_idx:
-        ax_psnr = axes[val_ax_idx]
+    # --- (b) Validation PSNR convergence ---
+    if has_val_psnr:
+        ax_psnr = axes[1]
         for m, d in logs.items():
             if len(d["val_steps"]) > 1:
                 ax_psnr.plot(d["val_steps"], d["val_psnr"],
@@ -350,12 +371,53 @@ def plot_4_1_training_curves(log_dir: Path, methods: list, out_dir: Path) -> Non
                              linewidth=1.5, markersize=4)
         ax_psnr.set_xlabel("Iteration")
         ax_psnr.set_ylabel("PSNR (dB)")
-        ax_psnr.set_title(f"({'c' if n_cols == 3 else 'b'}) Validation PSNR")
+        ax_psnr.set_title("(b) Validation PSNR")
         ax_psnr.legend()
         ax_psnr.grid(True, alpha=0.25)
 
     plt.tight_layout()
     _plot_save(fig, out_dir / "4_1_training_curves.png")
+
+    # --- Separate GAN figure: G loss and D loss ---
+    gan_logs = {m: d for m, d in logs.items() if d["is_gan"]}
+    if not gan_logs:
+        return
+
+    fig2, (ax_g, ax_d) = plt.subplots(1, 2, figsize=(11, 4.5))
+    fig2.suptitle("GAN Training Losses (x8)", fontweight="bold")
+
+    for m, d in gan_logs.items():
+        if d["train_steps"]:
+            ax_g.plot(d["train_steps"], d["train_loss"],
+                      label=f"{METHOD_LABELS[m]} G (train)",
+                      color=COLORS[m], linewidth=1.0, alpha=0.85)
+        if len(d["val_loss"]) > 1:
+            ax_g.plot(d["val_steps"], d["val_loss"],
+                      label=f"{METHOD_LABELS[m]} G (val pixel)",
+                      color=COLORS[m], linewidth=1.5, linestyle="--",
+                      marker="o", markersize=3, alpha=0.9)
+        if d.get("d_loss"):
+            valid = [(s, v) for s, v in zip(d["train_steps"], d["d_loss"])
+                     if not np.isnan(v)]
+            if valid:
+                ss, vs = zip(*valid)
+                ax_d.plot(ss, vs, label=METHOD_LABELS[m],
+                          color=COLORS[m], linewidth=1.0, alpha=0.85)
+
+    ax_g.set_xlabel("Iteration")
+    ax_g.set_ylabel("Loss")
+    ax_g.set_title("(a) Generator Loss (train=combined, val=pixel L1)")
+    ax_g.legend(fontsize=7)
+    ax_g.grid(True, alpha=0.25)
+
+    ax_d.set_xlabel("Iteration")
+    ax_d.set_ylabel("Discriminator Loss")
+    ax_d.set_title("(b) Discriminator Loss")
+    ax_d.legend()
+    ax_d.grid(True, alpha=0.25)
+
+    plt.tight_layout()
+    _plot_save(fig2, out_dir / "4_1_gan_losses.png")
 
 
 # ---------------------------------------------------------------------------
@@ -502,48 +564,50 @@ def plot_qualitative(
         return
 
     for cond in conditions:
-        panels: list[tuple[str, "Image.Image"]] = []  # (label, image)
-        hr_img: Optional["Image.Image"] = None
+        # Each saved file is a LR|SR|HR strip: {idx}_{method}_{cond}.png
+        # Collect one strip per method for the first available index.
+        panels: list[tuple[str, "Image.Image"]] = []
 
         for m in methods:
             img_dir = results_dir / m / cond / "images"
             if not img_dir.exists():
                 continue
-
-            sr_files = sorted(img_dir.glob(f"*_{m}_{cond}_sr.png"))
-            if not sr_files:
+            strips = sorted(img_dir.glob(f"*_{m}_{cond}.png"))
+            if not strips:
                 continue
-
-            sr_path = sr_files[0]
-            panels.append((METHOD_LABELS[m], Image.open(sr_path).convert("RGB")))
-
-            # Try to load HR from the same directory (same index prefix)
-            if hr_img is None:
-                idx_prefix = sr_path.name[:4]
-                hr_path = img_dir / f"{idx_prefix}_hr.png"
-                if hr_path.exists():
-                    hr_img = Image.open(hr_path).convert("RGB")
+            img = Image.open(strips[0]).convert("RGB")
+            w, h = img.size
+            # Strip is three equal panels: LR | SR | HR
+            pw = w // 3
+            lr_panel = img.crop((0,      0, pw,     h))
+            sr_panel = img.crop((pw,     0, pw * 2, h))
+            hr_panel = img.crop((pw * 2, 0, w,      h))
+            panels.append((METHOD_LABELS[m], lr_panel, sr_panel, hr_panel))
 
         if not panels:
             continue
 
-        if hr_img is not None:
-            panels.append(("HR (Ground Truth)", hr_img))
-
-        n = len(panels)
-        fig, axes = plt.subplots(1, n, figsize=(3.8 * n, 4.0))
-        if n == 1:
-            axes = [axes]
-
-        for ax, (label, img) in zip(axes, panels):
-            ax.imshow(np.array(img))
-            ax.set_title(label, fontsize=9, pad=4)
-            ax.axis("off")
-
+        # Layout: one row per method, columns = LR | SR | HR
+        n_rows = len(panels)
+        fig, axes = plt.subplots(n_rows, 3, figsize=(10, 3.2 * n_rows),
+                                 squeeze=False)
         fig.suptitle(
             f"Qualitative Results — {COND_LABELS.get(cond, cond)}",
             fontweight="bold", fontsize=11,
         )
+
+        col_titles = ["LR (bicubic up)", "SR (model)", "HR (ground truth)"]
+        for col, title in enumerate(col_titles):
+            axes[0][col].set_title(title, fontsize=9, pad=4)
+
+        for row, (label, lr_p, sr_p, hr_p) in enumerate(panels):
+            for col, panel in enumerate([lr_p, sr_p, hr_p]):
+                ax = axes[row][col]
+                ax.imshow(np.array(panel))
+                ax.axis("off")
+            axes[row][0].set_ylabel(label, fontsize=9, rotation=0,
+                                    labelpad=60, va="center")
+
         plt.tight_layout()
         _plot_save(fig, out_dir / f"qualitative_{cond}.png")
 

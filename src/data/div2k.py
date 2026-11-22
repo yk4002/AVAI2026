@@ -17,6 +17,7 @@
 from __future__ import annotations
 from pathlib import Path
 from typing import List
+import numpy as np
 import torch
 from torch.utils.data import Dataset
 from src.utils.image import read_image_bgr, bgr_to_tensor, mod_crop
@@ -141,10 +142,40 @@ class DIV2KDataset(Dataset):
                (The official DIV2K LR images are already correctly sized.)
             3. Convert both to tensors using bgr_to_tensor().
 
-        TODO(me): implement __getitem__.
-
         REF: use read_image_bgr(), bgr_to_tensor(), mod_crop() from src/utils/image.py.
         """
-        raise NotImplementedError(
-            "TODO(me): implement DIV2KDataset.__getitem__ in src/data/div2k.py"
-        )
+        if self.split == "train":
+            img_idx = torch.randint(len(self.hr_paths), (1,)).item()
+            hr_bgr = read_image_bgr(self.hr_paths[img_idx])
+            lr_bgr = read_image_bgr(self.lr_paths[img_idx])
+
+            h_hr, w_hr = hr_bgr.shape[:2]
+            ps = self.patch_size
+            top_hr = torch.randint(0, h_hr - ps + 1, (1,)).item()
+            left_hr = torch.randint(0, w_hr - ps + 1, (1,)).item()
+            hr_crop = hr_bgr[top_hr : top_hr + ps, left_hr : left_hr + ps]
+
+            lr_ps = ps // self.scale
+            top_lr = top_hr // self.scale
+            left_lr = left_hr // self.scale
+            lr_crop = lr_bgr[top_lr : top_lr + lr_ps, left_lr : left_lr + lr_ps]
+
+            if self.augment:
+                if torch.rand(1).item() > 0.5:
+                    hr_crop = hr_crop[:, ::-1].copy()
+                    lr_crop = lr_crop[:, ::-1].copy()
+                if torch.rand(1).item() > 0.5:
+                    hr_crop = hr_crop[::-1].copy()
+                    lr_crop = lr_crop[::-1].copy()
+                k = torch.randint(0, 4, (1,)).item()
+                if k > 0:
+                    hr_crop = np.rot90(hr_crop, k).copy()
+                    lr_crop = np.rot90(lr_crop, k).copy()
+
+            return bgr_to_tensor(lr_crop), bgr_to_tensor(hr_crop)
+
+        else:
+            hr_bgr = read_image_bgr(self.hr_paths[idx])
+            lr_bgr = read_image_bgr(self.lr_paths[idx])
+            hr_bgr = mod_crop(hr_bgr, self.scale)
+            return bgr_to_tensor(lr_bgr), bgr_to_tensor(hr_bgr)

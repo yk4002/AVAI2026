@@ -109,8 +109,6 @@ class TransformerBlock(nn.Module):
         x → LN → WindowAttention → + x  →  LN → FFN → + x
     """
 
-    _PLACEHOLDER_FORWARD = True
-
     def __init__(
         self,
         dim: int,
@@ -128,15 +126,14 @@ class TransformerBlock(nn.Module):
         super().__init__()
         self.ws = window_size
 
-        # TODO(me): define the layers here.
-        # self.norm1 = nn.LayerNorm(dim)
-        # self.attn  = _WindowAttention(dim, window_size, n_heads)
-        # self.norm2 = nn.LayerNorm(dim)
-        # self.ffn   = nn.Sequential(
-        #     nn.Linear(dim, int(dim * mlp_ratio)),
-        #     nn.GELU(),
-        #     nn.Linear(int(dim * mlp_ratio), dim),
-        # )
+        self.norm1 = nn.LayerNorm(dim)
+        self.attn  = _WindowAttention(dim, window_size, n_heads)
+        self.norm2 = nn.LayerNorm(dim)
+        self.ffn   = nn.Sequential(
+            nn.Linear(dim, int(dim * mlp_ratio)),
+            nn.GELU(),
+            nn.Linear(int(dim * mlp_ratio), dim),
+        )
 
     def forward(self, x: torch.Tensor, H: int, W: int) -> torch.Tensor:
         """
@@ -146,33 +143,21 @@ class TransformerBlock(nn.Module):
 
         Returns:
             [B, H*W, dim]
-
-        TODO(me): implement the transformer block forward pass.
-
-        ALGORITHM:
-            B, N, C = x.shape
-
-            # --- Attention sub-block (pre-norm + residual) ---
-            shortcut = x
-            x = self.norm1(x)
-            x = x.view(B, H, W, C)
-            x = _window_partition(x, self.ws)      # [B*nW, ws, ws, C]
-            x = x.view(-1, self.ws ** 2, C)
-            x = self.attn(x)                       # [B*nW, ws², C]
-            x = x.view(-1, self.ws, self.ws, C)
-            x = _window_reverse(x, self.ws, H, W)  # [B, H, W, C]
-            x = x.view(B, N, C) + shortcut
-
-            # --- FFN sub-block (pre-norm + residual) ---
-            x = x + self.ffn(self.norm2(x))
-            return x
         """
-        if self._PLACEHOLDER_FORWARD:
-            return x
-        raise NotImplementedError(
-            "TODO(me): implement TransformerBlock.forward() — "
-            "set _PLACEHOLDER_FORWARD = False first"
-        )
+        B, N, C = x.shape
+
+        shortcut = x
+        x = self.norm1(x)
+        x = x.view(B, H, W, C)
+        x = _window_partition(x, self.ws)
+        x = x.view(-1, self.ws ** 2, C)
+        x = self.attn(x)
+        x = x.view(-1, self.ws, self.ws, C)
+        x = _window_reverse(x, self.ws, H, W)
+        x = x.view(B, N, C) + shortcut
+
+        x = x + self.ffn(self.norm2(x))
+        return x
 
 
 # ---------------------------------------------------------------------------
@@ -191,8 +176,6 @@ class SRTransformer(nn.Module):
         scale:       Upscaling factor (8 or 16).
     """
 
-    _PLACEHOLDER_FORWARD = True
-
     def __init__(
         self,
         dim: int = 60,
@@ -207,28 +190,19 @@ class SRTransformer(nn.Module):
         self.window_size = window_size
         self._n_ups = {8: 3, 16: 4}[scale]
 
-        # TODO(me): define layers here.
-        #
-        # STEP 1 — patch embedding (each pixel becomes one dim-channel token):
-        #   self.patch_embed = nn.Conv2d(3, dim, 3, 1, 1)
-        #
-        # STEP 2 — transformer blocks:
-        #   self.blocks = nn.ModuleList([
-        #       TransformerBlock(dim, n_heads, window_size, mlp_ratio)
-        #       for _ in range(n_blocks)
-        #   ])
-        #
-        # STEP 3 — post-body conv (for residual connection within backbone):
-        #   self.conv_after = nn.Conv2d(dim, dim, 3, 1, 1)
-        #
-        # STEP 4 — upsample head (self._n_ups × PixelShuffle(2) steps):
-        #   ups = []
-        #   for _ in range(self._n_ups):
-        #       ups += [nn.Conv2d(dim, dim * 4, 3, 1, 1), nn.PixelShuffle(2), nn.ReLU(inplace=True)]
-        #   self.upsample = nn.Sequential(*ups)
-        #
-        # STEP 5 — output conv:
-        #   self.conv_out = nn.Conv2d(dim, 3, 3, 1, 1)
+        self.patch_embed = nn.Conv2d(3, dim, 3, 1, 1)
+        self.blocks = nn.ModuleList([
+            TransformerBlock(dim, n_heads, window_size, mlp_ratio)
+            for _ in range(n_blocks)
+        ])
+        self.conv_after = nn.Conv2d(dim, dim, 3, 1, 1)
+
+        ups = []
+        for _ in range(self._n_ups):
+            ups += [nn.Conv2d(dim, dim * 4, 3, 1, 1), nn.PixelShuffle(2), nn.ReLU(inplace=True)]
+        self.upsample = nn.Sequential(*ups)
+
+        self.conv_out = nn.Conv2d(dim, 3, 3, 1, 1)
 
     @classmethod
     def from_config(cls, cfg: dict) -> "SRTransformer":
@@ -260,40 +234,21 @@ class SRTransformer(nn.Module):
 
         Returns:
             [B, 3, H*scale, W*scale] approximately in [0, 1].
-
-        TODO(me): implement the transformer forward pass.
-
-        ALGORITHM:
-            B, C, H, W = x.shape
-
-            # Global residual baseline
-            x_up = F.interpolate(x, scale_factor=self._scale,
-                                 mode='bicubic', align_corners=False)
-
-            # Patch embedding
-            feat = self.patch_embed(x)                        # [B, dim, H, W]
-
-            # Transformer body: operate on token sequences
-            feat_seq = feat.flatten(2).transpose(1, 2)        # [B, H*W, dim]
-            for block in self.blocks:
-                feat_seq = block(feat_seq, H, W)
-            feat = feat_seq.transpose(1, 2).view(B, -1, H, W) # [B, dim, H, W]
-
-            # Residual within backbone, then upsample
-            feat = self.conv_after(feat) + self.patch_embed(x)
-            feat = self.upsample(feat)                         # [B, dim, H*scale, W*scale]
-
-            # Output projection + global residual
-            return self.conv_out(feat) + x_up
         """
-        if self._PLACEHOLDER_FORWARD:
-            return F.interpolate(
-                x, scale_factor=self._scale, mode="bicubic", align_corners=False
-            )
-        raise NotImplementedError(
-            "TODO(me): implement SRTransformer.forward() — "
-            "set _PLACEHOLDER_FORWARD = False first"
-        )
+        B, C, H, W = x.shape
+
+        x_up = F.interpolate(x, scale_factor=self._scale, mode="bicubic", align_corners=False)
+
+        feat = self.patch_embed(x)
+        feat_seq = feat.flatten(2).transpose(1, 2)
+        for block in self.blocks:
+            feat_seq = block(feat_seq, H, W)
+        feat = feat_seq.transpose(1, 2).view(B, -1, H, W)
+
+        feat = self.conv_after(feat) + self.patch_embed(x)
+        feat = self.upsample(feat)
+
+        return self.conv_out(feat) + x_up
 
     @torch.no_grad()
     def infer(self, lr: torch.Tensor, scale: int) -> torch.Tensor:

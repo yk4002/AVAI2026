@@ -85,8 +85,25 @@ class Discriminator(nn.Module):
 
 
 # =============================================================================
-# Generator — TODO(me)
+# Generator
 # =============================================================================
+
+class _SRResBlock(nn.Module):
+    """SRGAN residual block: Conv-BN-PReLU-Conv-BN with skip connection."""
+
+    def __init__(self, nf: int) -> None:
+        super().__init__()
+        self.block = nn.Sequential(
+            nn.Conv2d(nf, nf, 3, 1, 1),
+            nn.BatchNorm2d(nf),
+            nn.PReLU(),
+            nn.Conv2d(nf, nf, 3, 1, 1),
+            nn.BatchNorm2d(nf),
+        )
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return x + self.block(x)
+
 
 class SRGenerator(nn.Module):
     """SRGAN generator for x8 (or x{scale}) super-resolution.
@@ -116,8 +133,6 @@ class SRGenerator(nn.Module):
          (Original SRGAN was x4; for x8/x16 simply add more PixelShuffle(2) steps.)
     """
 
-    _PLACEHOLDER_FORWARD = True
-
     def __init__(self, nf: int = 64, nb: int = 16, scale: int = 8) -> None:
         """
         Args:
@@ -127,30 +142,18 @@ class SRGenerator(nn.Module):
         """
         super().__init__()
         self._scale = scale
-        self.nf = nf
-        self.nb = nb
         self._n_upsample = {8: 3, 16: 4}[scale]
 
-        # TODO(me): define layers here (conv1, body, conv2, upsample, conv3).
-        #
-        # STEP 1 — initial conv + PReLU:
-        #   self.conv1 = nn.Sequential(nn.Conv2d(3, nf, 9, 1, 4), nn.PReLU())
-        #
-        # STEP 2 — residual body (nb ResidualBlocks, defined as a small inner class or module):
-        #   ResidualBlock: x + Conv(nf,nf,3,p1) → BN → PReLU → Conv(nf,nf,3,p1) → BN
-        #   self.body = nn.Sequential(*[ResidualBlock(nf) for _ in range(nb)])
-        #
-        # STEP 3 — post-body conv (for long residual connection):
-        #   self.conv2 = nn.Sequential(nn.Conv2d(nf, nf, 3, 1, 1), nn.BatchNorm2d(nf))
-        #
-        # STEP 4 — upsample blocks (self._n_upsample of them, one per ×2 step):
-        #   ups = []
-        #   for _ in range(self._n_upsample):
-        #       ups += [nn.Conv2d(nf, nf * 4, 3, 1, 1), nn.PixelShuffle(2), nn.PReLU()]
-        #   self.upsample = nn.Sequential(*ups)
-        #
-        # STEP 5 — output conv:
-        #   self.conv3 = nn.Conv2d(nf, 3, 9, 1, 4)
+        self.conv1 = nn.Sequential(nn.Conv2d(3, nf, 9, 1, 4), nn.PReLU())
+        self.body = nn.Sequential(*[_SRResBlock(nf) for _ in range(nb)])
+        self.conv2 = nn.Sequential(nn.Conv2d(nf, nf, 3, 1, 1), nn.BatchNorm2d(nf))
+
+        ups = []
+        for _ in range(self._n_upsample):
+            ups += [nn.Conv2d(nf, nf * 4, 3, 1, 1), nn.PixelShuffle(2), nn.PReLU()]
+        self.upsample = nn.Sequential(*ups)
+
+        self.conv3 = nn.Conv2d(nf, 3, 9, 1, 4)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """Map LR → SR.
@@ -159,27 +162,12 @@ class SRGenerator(nn.Module):
             x: [B, 3, H_lr, W_lr] float32 in [0, 1].
 
         Returns:
-            [B, 3, H_lr * scale, W_lr * scale]  approximately in [0, 1].
-
-        TODO(me): implement the SRGAN generator forward pass.
-        INPUT:  x [B, 3, H_lr, W_lr]  float32  [0, 1]
-        OUTPUT: [B, 3, H_lr*scale, W_lr*scale]  float32  approximately [0, 1]
-
-        ALGORITHM:
-            feat1 = self.conv1(x)             # [B, nf, H, W]  initial features
-            feat  = self.body(feat1)          # [B, nf, H, W]  through residual blocks
-            feat  = self.conv2(feat) + feat1  # long residual: add conv1 output back
-            feat  = self.upsample(feat)       # [B, nf, H*scale, W*scale]
-            return self.conv3(feat)           # [B, 3, H*scale, W*scale]
+            [B, 3, H_lr * scale, W_lr * scale] approximately in [0, 1].
         """
-        if self._PLACEHOLDER_FORWARD:
-            # Placeholder: bicubic upsample (correct shape, no learned content)
-            return F.interpolate(x, scale_factor=self._scale, mode="bicubic", align_corners=False)
-
-        # TODO(me): replace with SRGAN-based implementation
-        raise NotImplementedError(
-            "TODO(me): implement SRGenerator.forward() — set _PLACEHOLDER_FORWARD=False first"
-        )
+        feat1 = self.conv1(x)
+        feat = self.conv2(self.body(feat1)) + feat1
+        feat = self.upsample(feat)
+        return self.conv3(feat)
 
     @torch.no_grad()
     def infer(self, lr: torch.Tensor) -> torch.Tensor:
@@ -201,8 +189,6 @@ class GANModel(nn.Module):
     Both are TODO(me): you implement the loss computation; the train loop
     provides the optimiser steps, gradient scaling, and logging.
     """
-
-    _PLACEHOLDER_FORWARD = True  # mirrors SRGenerator flag for check scripts
 
     def __init__(
         self, nf: int = 64, nb: int = 16, scale: int = 8,
@@ -293,17 +279,11 @@ class GANModel(nn.Module):
         INPUT:  real [B,3,H,W] float32 [0,1]; fake_detached same shape, no grad
         OUTPUT: scalar loss tensor
 
-        APPROACH (standard BCE):
-            real_logits = self.discriminator(real)          # [B, 1] scores for real
-            fake_logits = self.discriminator(fake_detached) # [B, 1] scores for fake
-            # Real should be classified as 1, fake as 0
-            d_loss = (self._bce(real_logits, torch.ones_like(real_logits)) +
-                      self._bce(fake_logits, torch.zeros_like(fake_logits)))
-            return d_loss
         """
-        raise NotImplementedError(
-            "TODO(me): implement GANModel.discriminator_step() in src/models/gan.py"
-        )
+        real_logits = self.discriminator(real)
+        fake_logits = self.discriminator(fake_detached)
+        return (self._bce(real_logits, torch.ones_like(real_logits)) +
+                self._bce(fake_logits, torch.zeros_like(fake_logits)))
 
     def generator_step(
         self, sr: torch.Tensor, hr: torch.Tensor
@@ -327,21 +307,13 @@ class GANModel(nn.Module):
         INPUT:  sr, hr both [B,3,H,W] float32 [0,1]
         OUTPUT: scalar loss tensor
 
-        APPROACH:
-            # Pixel loss (L1)
-            l_pixel = self._pixel_loss(sr, hr)
-
-            # Perceptual loss (VGG feature-space L1)
-            vgg = self._get_vgg
-            l_perc = torch.mean(torch.abs(vgg(sr) - vgg(hr)))
-
-            # Adversarial loss: generator wants the discriminator to say SR is real
-            fake_logits = self.discriminator(sr)
-            l_adv = self._bce(fake_logits, torch.ones_like(fake_logits))
-
-            g_loss = self.w_pixel * l_pixel + self.w_perceptual * l_perc + self.w_adv * l_adv
-            return g_loss
         """
-        raise NotImplementedError(
-            "TODO(me): implement GANModel.generator_step() in src/models/gan.py"
-        )
+        l_pixel = self._pixel_loss(sr, hr)
+
+        vgg = self._get_vgg
+        l_perc = torch.mean(torch.abs(vgg(sr) - vgg(hr)))
+
+        fake_logits = self.discriminator(sr)
+        l_adv = self._bce(fake_logits, torch.ones_like(fake_logits))
+
+        return self.w_pixel * l_pixel + self.w_perceptual * l_perc + self.w_adv * l_adv

@@ -20,6 +20,7 @@ training:
 
 model:
   name: "gan"
+  scale: 8
   nf: 64    # feature channels in generator
   nb: 16    # number of residual blocks (SRGAN paper uses 16)
   loss_weights:

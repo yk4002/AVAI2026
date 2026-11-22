@@ -92,8 +92,6 @@ class DeepUnfoldingNet(nn.Module):
         scale:  Upscaling factor (8 or 16).
     """
 
-    _PLACEHOLDER_FORWARD = True
-
     def __init__(
         self,
         n_iter: int = 5,
@@ -130,45 +128,26 @@ class DeepUnfoldingNet(nn.Module):
         )
 
     def forward(self, lr: torch.Tensor) -> torch.Tensor:
-        """Upscale LR image via n_iter unrolled gradient steps.
+        """Upscale LR image via n_iter unrolled gradient descent steps.
 
         Args:
             lr: [B, 3, H, W] float32 in [0, 1].
 
         Returns:
             SR image [B, 3, H*scale, W*scale] approximately in [0, 1].
-
-        TODO(me): implement the unrolled iteration loop.
-        WHY:  each iteration refines the SR estimate by (1) correcting it to
-              match the LR measurement and (2) applying the learned image prior.
-
-        ALGORITHM:
-            # Initial estimate: bicubic upsample
-            x = F.interpolate(lr, scale_factor=self._scale,
-                              mode='bicubic', align_corners=False)
-
-            for k in range(self.n_iter):
-                # Data step: gradient of ||down(x) - lr||²
-                x_down = F.interpolate(x, scale_factor=1/self._scale,
-                                       mode='bicubic', align_corners=False)
-                grad = F.interpolate(x_down - lr, scale_factor=self._scale,
-                                     mode='bicubic', align_corners=False)
-                alpha = torch.sigmoid(self.alphas[k])  # keeps alpha in (0, 1)
-                x = x - alpha * grad
-
-                # Prior step: apply denoiser
-                x = self.denoiser(x)
-
-            return x
         """
-        if self._PLACEHOLDER_FORWARD:
-            return F.interpolate(
-                lr, scale_factor=self._scale, mode="bicubic", align_corners=False
-            )
-        raise NotImplementedError(
-            "TODO(me): implement DeepUnfoldingNet.forward() — "
-            "set _PLACEHOLDER_FORWARD = False first"
-        )
+        x = F.interpolate(lr, scale_factor=self._scale, mode="bicubic", align_corners=False)
+
+        for k in range(self.n_iter):
+            x_down = F.interpolate(x, scale_factor=1 / self._scale,
+                                   mode="bicubic", align_corners=False)
+            grad = F.interpolate(x_down - lr, scale_factor=self._scale,
+                                 mode="bicubic", align_corners=False)
+            alpha = torch.sigmoid(self.alphas[k])
+            x = x - alpha * grad
+            x = self.denoiser(x)
+
+        return x
 
     @torch.no_grad()
     def infer(self, lr: torch.Tensor, scale: int) -> torch.Tensor:

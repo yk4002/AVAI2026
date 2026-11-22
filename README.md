@@ -48,6 +48,8 @@ See `docs/DATA_SETUP.md` for downloading DIV2K and pre-caching model weights
 
 ## Data layout
 
+ssh USERNAME@rd-mvb-linuxlab.bristol.ac.uk
+
 After downloading DIV2K (see `docs/DATA_SETUP.md`), place it at:
 
 ```

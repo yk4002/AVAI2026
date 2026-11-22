@@ -23,6 +23,7 @@ training:
 
 model:
   name: "transformer"
+  scale: 8
   dim: 60           # feature channels per token
   n_blocks: 6       # number of transformer blocks
   n_heads: 4        # attention heads per block

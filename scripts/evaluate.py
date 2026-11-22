@@ -36,6 +36,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+import numpy as np
 import torch
 import yaml
 from tqdm import tqdm
@@ -87,10 +88,9 @@ def _compute_image_metrics(
         - Y-channel vs RGB PSNR: this code uses Y-channel (see ReferenceMetrics).
         - LPIPS weights download automatically on first run (requires internet).
     """
-    raise NotImplementedError(
-        "TODO(me): implement _compute_image_metrics() in scripts/evaluate.py\n"
-        "See the docstring above for step-by-step instructions."
-    )
+    sr_bgr = tensor_to_bgr(sr)
+    hr_bgr = tensor_to_bgr(hr)
+    return metrics.compute(sr_bgr, hr_bgr, shave=scale)
 
 
 # ---------------------------------------------------------------------------
@@ -207,15 +207,19 @@ def evaluate(
         result["model"] = model_name
         rows.append(result)
 
-        # Save example SR images
+        # Save LR | SR | HR comparison strip
         if i % save_every == 0:
+            hr_bgr = tensor_to_bgr(hr)
+            sr_bgr = tensor_to_bgr(sr)
+            # Bicubic upsample LR to HR size for display only
+            lr_up = torch.nn.functional.interpolate(
+                lr, size=hr.shape[-2:], mode="bicubic", antialias=True
+            ).clamp(0.0, 1.0)
+            lr_bgr = tensor_to_bgr(lr_up)
+            strip = np.concatenate([lr_bgr, sr_bgr, hr_bgr], axis=1)
             write_image_bgr(
-                tensor_to_bgr(sr),
-                img_dir / f"{i:04d}_{model_name}_{condition}_sr.png",
-            )
-            write_image_bgr(
-                tensor_to_bgr(hr),
-                img_dir / f"{i:04d}_hr.png",
+                strip,
+                img_dir / f"{i:04d}_{model_name}_{condition}.png",
             )
 
     # --- Write CSV ---

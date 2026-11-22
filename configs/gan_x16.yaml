@@ -23,6 +23,7 @@ training:
 
 model:
   name: "gan"
+  scale: 16
   nf: 64
   nb: 16
   loss_weights:

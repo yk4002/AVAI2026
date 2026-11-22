@@ -96,18 +96,21 @@ def _validate(
     device: torch.device,
     scale: int,
     metrics: ReferenceMetrics,
+    criterion=None,
 ) -> dict:
-    """Run the full validation set and return mean PSNR and SSIM."""
+    """Run the full validation set and return mean loss (if criterion given), PSNR, and SSIM."""
     model.eval()
-    total_psnr = total_ssim = 0.0
+    total_loss = total_psnr = total_ssim = 0.0
     n = 0
 
     for batch in tqdm(valid_loader, desc="Validation", leave=False):
         lr = batch[0].to(device)
         hr = batch[1].to(device)
 
-        # All models implement infer(lr, scale) → SR clamped to [0,1]
         sr = model.infer(lr, scale=scale)
+
+        if criterion is not None:
+            total_loss += criterion(sr, hr).item()
 
         sr_bgr = tensor_to_bgr(sr)
         hr_bgr = tensor_to_bgr(hr)
@@ -117,7 +120,13 @@ def _validate(
         n += 1
 
     model.train()
-    return {"val/psnr": total_psnr / max(n, 1), "val/ssim": total_ssim / max(n, 1)}
+    out = {
+        "val/psnr": total_psnr / max(n, 1),
+        "val/ssim": total_ssim / max(n, 1),
+    }
+    if criterion is not None:
+        out["val/loss"] = total_loss / max(n, 1)
+    return out
 
 
 def _next_batch(loader_iter, loader):
@@ -222,7 +231,7 @@ def _train_standard(
                                       "train/lr": optimizer.param_groups[0]["lr"]})
 
         if current_iter % val_every == 0:
-            val_metrics = _validate(model, valid_loader, device, scale, metrics)
+            val_metrics = _validate(model, valid_loader, device, scale, metrics, criterion)
             logger.log(current_iter, val_metrics)
 
             if val_metrics["val/psnr"] > best_psnr:
@@ -372,7 +381,7 @@ def _train_gan(
             running_g = running_d = 0.0
 
         if current_iter % val_every == 0:
-            val_metrics = _validate(model, valid_loader, device, scale, metrics)
+            val_metrics = _validate(model, valid_loader, device, scale, metrics, model.generator_step)
             logger.log(current_iter, val_metrics)
 
             if val_metrics["val/psnr"] > best_psnr:
@@ -468,7 +477,11 @@ def main():
     set_seed(int(cfg["training"].get("seed", 42)))
 
     log_dir = Path(cfg["output"]["logs"])
-    logger = Logger(log_dir)
+    if cfg["model"]["name"] == "gan":
+        _log_fields = ["train/g_loss", "train/d_loss", "train/g_lr", "val/loss", "val/psnr", "val/ssim"]
+    else:
+        _log_fields = ["train/loss", "train/lr", "val/loss", "val/psnr", "val/ssim"]
+    logger = Logger(log_dir, fields=_log_fields)
     print(f"Training started — config: {args.config}")
 
     model_name = cfg["model"]["name"]

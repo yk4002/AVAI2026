@@ -44,8 +44,6 @@ def downscale_x2(lr_x8: torch.Tensor) -> torch.Tensor:
     Returns:
         [B, 3, H//2, W//2] (or [3, H//2, W//2]), clamped to [0, 1].
 
-    TODO(me): implement bicubic downsampling.
-
     ALGORITHM:
         unbatched = lr_x8.dim() == 3
         if unbatched:
@@ -54,4 +52,9 @@ def downscale_x2(lr_x8: torch.Tensor) -> torch.Tensor:
         out = out.clamp(0.0, 1.0)
         return out.squeeze(0) if unbatched else out
     """
-    raise NotImplementedError("TODO(me): implement downscale_x2 in src/data/degradation.py")
+    unbatched = lr_x8.dim() == 3
+    if unbatched:
+        lr_x8 = lr_x8.unsqueeze(0)
+    out = F.interpolate(lr_x8, scale_factor=0.5, mode="bicubic", antialias=True)
+    out = out.clamp(0.0, 1.0)
+    return out.squeeze(0) if unbatched else out
