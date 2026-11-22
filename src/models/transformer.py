@@ -2,7 +2,7 @@
 #
 # Transformer-based SR model using local window self-attention.
 #
-# Architecture (simplified SwinIR — no cyclic shift, no patch merging):
+# Architecture (simplified SwinIR — no shifted windows or RSTB):
 #
 #   patch_embed   Conv2d(3→dim, 3×3)
 #   n_blocks ×    TransformerBlock(dim, n_heads, window_size)
@@ -118,6 +118,13 @@ class TransformerBlock(nn.Module):
         window_size: int = 8,
         mlp_ratio: float = 2.0,
     ) -> None:
+        """
+        Args:
+            dim:         Token / feature channel dimension.
+            n_heads:     Number of attention heads (must divide ``dim`` evenly).
+            window_size: Local attention window side length in pixels.
+            mlp_ratio:   FFN hidden dimension = ``dim * mlp_ratio``.
+        """
         super().__init__()
         self.ws = window_size
 
@@ -225,6 +232,16 @@ class SRTransformer(nn.Module):
 
     @classmethod
     def from_config(cls, cfg: dict) -> "SRTransformer":
+        """Instantiate from the ``model:`` section of a YAML config.
+
+        Args:
+            cfg: Dict with optional keys ``dim``, ``n_blocks``, ``n_heads``,
+                 ``window_size``, ``mlp_ratio``, ``scale``.
+                 Missing keys fall back to constructor defaults.
+
+        Returns:
+            A new :class:`SRTransformer` instance.
+        """
         return cls(
             dim=cfg.get("dim", 60),
             n_blocks=cfg.get("n_blocks", 6),

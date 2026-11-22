@@ -208,6 +208,15 @@ class GANModel(nn.Module):
         self, nf: int = 64, nb: int = 16, scale: int = 8,
         loss_weights: dict = None,
     ) -> None:
+        """
+        Args:
+            nf:           Feature channels in the generator (default 64).
+            nb:           Residual blocks in the generator (default 16).
+            scale:        Upscaling factor — 8 for Experiments A/B, 16 for C.
+            loss_weights: Dict with keys ``"pixel"``, ``"perceptual"``,
+                          ``"adversarial"`` controlling the generator loss blend.
+                          Defaults to ``{pixel: 1.0, perceptual: 0.1, adversarial: 0.005}``.
+        """
         super().__init__()
         self.generator = SRGenerator(nf=nf, nb=nb, scale=scale)
         self.discriminator = Discriminator()
@@ -225,6 +234,15 @@ class GANModel(nn.Module):
 
     @classmethod
     def from_config(cls, cfg: dict) -> "GANModel":
+        """Instantiate from the ``model:`` section of a YAML config.
+
+        Args:
+            cfg: Dict with optional keys ``nf``, ``nb``, ``scale``,
+                 ``loss_weights``. Missing keys fall back to constructor defaults.
+
+        Returns:
+            A new :class:`GANModel` instance.
+        """
         return cls(
             nf=cfg.get("nf", 64),
             nb=cfg.get("nb", 16),

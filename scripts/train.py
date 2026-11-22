@@ -41,11 +41,19 @@ from src.models import build_model
 # ---------------------------------------------------------------------------
 
 def _load_yaml(path: str) -> dict:
+    """Load a YAML file and return it as a plain dict.
+
+    Args:
+        path: Path to the YAML config file.
+
+    Returns:
+        Parsed config as a nested dict.
+    """
     with open(path) as f:
         return yaml.safe_load(f)
 
 
-def _build_loaders(cfg: dict, model_name: str):
+def _build_loaders(cfg: dict):
     """Build train and validation DataLoaders from config."""
     ds_cfg = cfg["dataset"]
     root = Path(ds_cfg["root"])
@@ -65,14 +73,15 @@ def _build_loaders(cfg: dict, model_name: str):
     )
 
     tr_cfg = cfg["training"]
+    num_workers = int(tr_cfg.get("num_workers", 4))
     train_loader = DataLoader(
         train_ds,
         batch_size=int(tr_cfg["batch_size"]),
         shuffle=True,
-        num_workers=int(tr_cfg.get("num_workers", 4)),
+        num_workers=num_workers,
         drop_last=True,
-        pin_memory=(True),  # safe even without CUDA; no-op on CPU
-        persistent_workers=(int(tr_cfg.get("num_workers", 4)) > 0),
+        pin_memory=True,
+        persistent_workers=(num_workers > 0),
     )
     valid_loader = DataLoader(
         valid_ds, batch_size=1, shuffle=False, num_workers=0
@@ -155,7 +164,6 @@ def _train_standard(
     metrics = ReferenceMetrics(device=device, use_lpips=False)
 
     ckpt_dir = Path(cfg["output"]["checkpoints"])
-    ckpt_dir.mkdir(parents=True, exist_ok=True)
 
     total_iters = int(tr_cfg["total_iters"])
     log_every = int(tr_cfg.get("log_every", 100))
@@ -290,7 +298,6 @@ def _train_gan(
 
     metrics = ReferenceMetrics(device=device, use_lpips=False)
     ckpt_dir = Path(cfg["output"]["checkpoints"])
-    ckpt_dir.mkdir(parents=True, exist_ok=True)
 
     total_iters = int(tr_cfg["total_iters"])
     log_every = int(tr_cfg.get("log_every", 100))
@@ -335,7 +342,7 @@ def _train_gan(
                 sr_for_d = model.generator(lr_imgs)
             # model.discriminator_step is TODO(me) — raises NotImplementedError
             # until you implement it. The train loop is otherwise complete.
-            d_loss = model.discriminator_step(hr_imgs, sr_for_d.detach())
+            d_loss = model.discriminator_step(hr_imgs, sr_for_d)
         scaler.scale(d_loss).backward()
         scaler.step(opt_d)
 
@@ -410,6 +417,12 @@ def _train_gan(
 # ---------------------------------------------------------------------------
 
 def _parse_args():
+    """Parse command-line arguments for the training entry point.
+
+    Returns:
+        Parsed :class:`argparse.Namespace` with ``config``, ``device``,
+        and ``resume`` fields.
+    """
     p = argparse.ArgumentParser(description="Train an SR model for AVAI2026")
     p.add_argument("--config", required=True, help="Path to YAML config file")
     p.add_argument("--device", default=None,
@@ -420,6 +433,15 @@ def _parse_args():
 
 
 def select_device(device_str: str) -> torch.device:
+    """Resolve a device string to a :class:`torch.device`.
+
+    Args:
+        device_str: ``"cuda"``, ``"cpu"``, ``"auto"``, or ``None``.
+                    ``"auto"`` and ``None`` choose CUDA if available.
+
+    Returns:
+        The resolved :class:`torch.device`.
+    """
     if device_str in (None, "auto"):
         if torch.cuda.is_available():
             return torch.device("cuda")
@@ -430,6 +452,7 @@ def select_device(device_str: str) -> torch.device:
 
 
 def main():
+    """Entry point: load config, build model and data loaders, run training."""
     args = _parse_args()
     cfg = _load_yaml(args.config)
 
@@ -446,7 +469,7 @@ def main():
 
     log_dir = Path(cfg["output"]["logs"])
     logger = Logger(log_dir)
-    logger.log(0, {"event": "training_start", "config": str(args.config)})
+    print(f"Training started — config: {args.config}")
 
     model_name = cfg["model"]["name"]
 
@@ -459,7 +482,7 @@ def main():
     n_params = sum(p.numel() for p in model.parameters() if p.requires_grad)
     print(f"Trainable parameters: {n_params:,}")
 
-    train_loader, valid_loader = _build_loaders(cfg, model_name)
+    train_loader, valid_loader = _build_loaders(cfg)
 
     if model_name == "gan":
         _train_gan(model, train_loader, valid_loader, cfg, device, logger)

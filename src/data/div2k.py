@@ -26,6 +26,17 @@ _IMAGE_EXTS = {".png", ".jpg", ".jpeg"}
 
 
 def _collect_images(directory: Path) -> List[Path]:
+    """Return a sorted list of image paths in *directory*.
+
+    Args:
+        directory: Directory to scan for PNG/JPEG files.
+
+    Returns:
+        Sorted list of Path objects with a recognised image extension.
+
+    Raises:
+        FileNotFoundError: If *directory* does not exist.
+    """
     if not directory.exists():
         raise FileNotFoundError(
             f"Directory not found: {directory}\n"
@@ -35,6 +46,16 @@ def _collect_images(directory: Path) -> List[Path]:
 
 
 def _lr_path(hr_path: Path, lr_root: Path, scale: int) -> Path:
+    """Derive the expected LR file path from an HR path and scale factor.
+
+    Args:
+        hr_path: Path to the HR image (e.g. ``.../0001.png``).
+        lr_root: Root LR directory (e.g. ``DIV2K_train_LR_bicubic``).
+        scale:   Upscaling factor (8 or 16).
+
+    Returns:
+        Expected path under ``lr_root/X{scale}/{stem}x{scale}{ext}``.
+    """
     return lr_root / f"X{scale}" / f"{hr_path.stem}x{scale}{hr_path.suffix}"
 
 
@@ -88,6 +109,11 @@ class DIV2KDataset(Dataset):
         print(f"DIV2KDataset [{split}] x{scale}: {len(self.hr_paths)} images.")
 
     def __len__(self) -> int:
+        """Return the virtual epoch length.
+
+        Training: ``patches_per_epoch`` (images are sampled randomly, not sequentially).
+        Validation: the actual number of HR images (100 for DIV2K valid).
+        """
         return self.patches_per_epoch if self.split == "train" else len(self.hr_paths)
 
     def __getitem__(self, idx: int):

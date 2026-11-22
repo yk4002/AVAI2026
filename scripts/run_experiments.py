@@ -67,7 +67,8 @@ METHOD_CONFIGS_X16 = {
 }
 
 
-def _select_device():
+def _select_device() -> torch.device:
+    """Return CUDA device if available, otherwise CPU."""
     return torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 
@@ -95,6 +96,13 @@ def _find_checkpoint(checkpoints_dir: Path, method: str, condition: str) -> Path
 
 
 def _write_summary_csv(rows: list, path: Path) -> None:
+    """Write the experiment summary table to a CSV file.
+
+    Args:
+        rows: List of dicts, each with keys ``method``, ``condition``,
+              ``mean_psnr``, ``mean_ssim``, ``mean_lpips``, ``status``, ``error``.
+        path: Destination CSV path; parent directory is created if absent.
+    """
     if not rows:
         return
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -228,6 +236,13 @@ def run_all(
 # ---------------------------------------------------------------------------
 
 def _parse_args():
+    """Parse command-line arguments for the experiment runner.
+
+    Returns:
+        Parsed :class:`argparse.Namespace` with ``results_dir``,
+        ``checkpoints_dir``, ``data_root``, ``methods``, ``conditions``,
+        and ``n_save`` fields.
+    """
     p = argparse.ArgumentParser(description="Run all AVAI2026 SR experiments")
     p.add_argument("--results_dir", default="results",
                    help="Root directory for all outputs")

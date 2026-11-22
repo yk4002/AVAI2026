@@ -39,6 +39,13 @@ def _bicubic_half(img_bgr: np.ndarray) -> np.ndarray:
 
 
 def _process_split(x8_dir: Path, x16_dir: Path) -> None:
+    """Downscale all x8 PNGs in *x8_dir* by ×0.5 and write to *x16_dir*.
+
+    Args:
+        x8_dir:  Directory containing x8 LR PNG images.
+        x16_dir: Destination directory for the generated x16 images.
+                 Created if it does not exist.
+    """
     x16_dir.mkdir(parents=True, exist_ok=True)
     x8_paths = sorted(x8_dir.glob("*.png"))
     if not x8_paths:
@@ -56,6 +63,7 @@ def _process_split(x8_dir: Path, x16_dir: Path) -> None:
 
 
 def main():
+    """Entry point: parse args, then generate x16 LR images for both splits."""
     p = argparse.ArgumentParser(
         description="Prepare DIV2K x16 LR images for Experiment C (GAN / Transformer)"
     )

@@ -22,7 +22,12 @@ class Logger:
         self._headers_written = self.csv_path.exists()
 
     def log(self, step: int, metrics: Dict[str, Any]) -> None:
-    
+        """Append one row to the CSV and print it to stdout.
+
+        Args:
+            step:    Training iteration number.
+            metrics: Dict of metric name → value (floats are formatted to 6 dp).
+        """
         row = {"step": step, **metrics}
 
         # Stdout: format floats to 6 dp, leave other types as-is

@@ -241,6 +241,12 @@ def evaluate(
 # ---------------------------------------------------------------------------
 
 def _parse_args():
+    """Parse command-line arguments for the evaluation entry point.
+
+    Returns:
+        Parsed :class:`argparse.Namespace` with ``config``, ``checkpoint``,
+        ``condition``, ``output_dir``, ``device``, and ``n_save`` fields.
+    """
     p = argparse.ArgumentParser(description="Evaluate an SR model on DIV2K validation")
     p.add_argument("--config", required=True)
     p.add_argument("--checkpoint", required=True)
@@ -254,6 +260,14 @@ def _parse_args():
 
 
 def _select_device(s):
+    """Resolve a device string to a :class:`torch.device`.
+
+    Args:
+        s: ``"cuda"``, ``"cpu"``, ``"auto"``, or ``None``.
+
+    Returns:
+        The resolved :class:`torch.device`.
+    """
     if s in (None, "auto"):
         return torch.device("cuda" if torch.cuda.is_available() else "cpu")
     if s == "cuda":
