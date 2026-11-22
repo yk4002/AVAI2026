@@ -51,33 +51,17 @@ def _build_loaders(cfg: dict, model_name: str):
     root = Path(ds_cfg["root"])
     scale = int(ds_cfg["scale"])
 
-    # Deep unfolding generates LR on-the-fly; others use pre-downloaded LR images
-    lr_gen = ds_cfg.get("lr_generation", "preloaded")
-
-    # Degradation kwargs only relevant for online mode
-    extra_kw = {}
-    if lr_gen == "online":
-        extra_kw = {
-            "sigma_range": tuple(ds_cfg.get("sigma_range", [0.0, 0.098])),
-            "iso_sigma_range": tuple(ds_cfg.get("iso_sigma_range", [0.7, 2.0])),
-            "aniso_sigma_range": tuple(ds_cfg.get("aniso_sigma_range", [0.6, 3.2])),
-            "motion_length_range": tuple(ds_cfg.get("motion_length_range", [3.0, 7.0])),
-        }
-
     train_ds = DIV2KDataset(
         root=root,
         split="train",
         scale=scale,
         patch_size=int(ds_cfg.get("patch_size", 128)),
         patches_per_epoch=int(ds_cfg.get("patches_per_epoch", 4000)),
-        lr_generation=lr_gen,
-        **extra_kw,
     )
     valid_ds = DIV2KDataset(
         root=root,
         split="valid",
         scale=scale,
-        lr_generation="preloaded",  # always use official LR for validation
     )
 
     tr_cfg = cfg["training"]
@@ -206,17 +190,10 @@ def _train_standard(
         lr_imgs = batch[0].to(device, non_blocking=True)
         hr_imgs = batch[1].to(device, non_blocking=True)
 
-        # Deep unfolding batches include (kernel, sigma) at positions 2 and 3
-        kernel = batch[2].to(device, non_blocking=True) if len(batch) > 2 else None
-        sigma  = batch[3].to(device, non_blocking=True) if len(batch) > 3 else None
-
         optimizer.zero_grad(set_to_none=True)
 
         with torch.amp.autocast(device_type=device.type, enabled=amp_enabled):
-            if kernel is not None:
-                sr = model(lr_imgs, kernel, scale, sigma)
-            else:
-                sr = model(lr_imgs)
+            sr = model(lr_imgs)
             loss = criterion(sr, hr_imgs)
 
         scaler.scale(loss).backward()

@@ -1,7 +1,5 @@
 # src/losses/perceptual.py
-#
-# Provenance: ported from SISR/models/usrgan_utils.py:VGGPerceptual
-# (student-written original). No changes.
+
 #
 # Used as the perceptual term in the GAN generator loss.
 # Input must be RGB float32 in [0, 1]; ImageNet normalisation is applied internally.
@@ -24,7 +22,7 @@ class VGGPerceptualLoss(nn.Module):
 
     PRE-DOWNLOADING WEIGHTS (required on lab machine):
         python -c "from torchvision.models import vgg19, VGG19_Weights; vgg19(weights=VGG19_Weights.IMAGENET1K_V1)"
-        Weights are cached in ~/.cache/torch/hub/checkpoints/. See DATA_SETUP.md.
+        Weights are cached in ~/.cache/torch/hub/checkpoints/.
 
     Args:
         layer: Last VGG19 layer to use (0-indexed into vgg19.features).

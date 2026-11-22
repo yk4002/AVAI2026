@@ -1,13 +1,13 @@
 # src/models/gan.py
 #
-# Simple GAN for x8 / x16 super-resolution.
+# SRGAN-based GAN for x8 / x16 super-resolution.
 #
 # Discriminator:
 #   Ported from SISR/models/usrgan_utils.py : Discriminator (student-written original).
 #   No changes.
 #
 # SRGenerator:
-#   Skeleton — TODO(me) to implement the RRDB-based x8 generator.
+#   Skeleton — TODO(me) to implement the SRGAN ResNet generator.
 #   See the TODO(me) docstring for step-by-step guidance.
 #
 # GANModel:
@@ -89,65 +89,68 @@ class Discriminator(nn.Module):
 # =============================================================================
 
 class SRGenerator(nn.Module):
-    """RRDB-based generator for x8 (or x{scale}) super-resolution.
+    """SRGAN generator for x8 (or x{scale}) super-resolution.
 
-    PLACEHOLDER is active until you implement forward().
-    Set _PLACEHOLDER_FORWARD = False once your implementation is ready.
-
-    Architecture hint (RRDB-based for x8):
+    Architecture (Ledig et al., "Photo-Realistic Single Image Super-Resolution
+    Using a Generative Adversarial Network", CVPR 2017):
 
         Input [B, 3, H_lr, W_lr] in [0, 1]
               │
-        conv_in         Conv2d(3 → nf, 3×3)
+        conv1           Conv2d(3 → nf, 9×9, padding=4) + PReLU
               │
-        body            nb × RRDB blocks (each = 3 × ResidualDenseBlock)
+        body            nb × ResidualBlock:
+                            Conv(nf,nf,3,p1) → BN → PReLU → Conv(nf,nf,3,p1) → BN → + x
               │
-        conv_body       Conv2d(nf → nf, 3×3)   ← long residual added here
+        conv2           Conv2d(nf → nf, 3×3, padding=1) + BN
+                        ← add long residual from conv1 output: x = conv2(body_out) + conv1_out
               │
-        upsample_x2 ×3  Three consecutive ×2 steps = ×8 total:
-                        Each step: F.interpolate(×2, nearest) + Conv2d + LeakyReLU
+        upsample_x2 ×n  One PixelShuffle step per factor of 2:
+                        Conv2d(nf → nf*4, 3×3, padding=1) + PixelShuffle(2) + PReLU
+                        n=3 for x8 (2³=8),  n=4 for x16 (2⁴=16)
               │
-        conv_hr         Conv2d(nf → nf, 3×3)
-              │
-        conv_out        Conv2d(nf → 3, 3×3)
+        conv3           Conv2d(nf → 3, 9×9, padding=4)
               ↓
-        Output [B, 3, H_lr*8, W_lr*8]  approximately in [0, 1] (clamp after)
+        Output [B, 3, H_lr*scale, W_lr*scale]  approximately in [0, 1] (clamp after)
 
-    For x16: add a FOURTH upsample_x2 step.
-
-    REF (SISR): SISR/models/rrdbnet.py : RRDBNet and ResidualDenseBlock5C, RRDB
-        Note: SISR's RRDBNet only supports scales {1,2,4}. For x8 you need three
-        ×2 steps instead of two. The RRDB body is otherwise identical.
-
-    RRDB block structure (from SISR/models/rrdbnet.py : RRDB):
-        x → RDB1 → RDB2 → RDB3 → ×0.2 → + x     (outer residual)
-        Each RDB (ResidualDenseBlock): 5 densely connected conv layers with
-        growth channels gc. Last conv projects back to nf channels.
-        Output = x + 0.2 * rdb_out                 (inner residual)
-
-    See SISR/models/rrdbnet.py for the full implementation to reference.
+    REF: Ledig et al., CVPR 2017.
+         (Original SRGAN was x4; for x8/x16 simply add more PixelShuffle(2) steps.)
     """
 
     _PLACEHOLDER_FORWARD = True
 
-    def __init__(self, nf: int = 64, nb: int = 16, gc: int = 32, scale: int = 8) -> None:
+    def __init__(self, nf: int = 64, nb: int = 16, scale: int = 8) -> None:
         """
         Args:
-            nf:    Base number of feature channels.
-            nb:    Number of RRDB blocks.
-            gc:    Growth channels inside each dense block.
+            nf:    Base number of feature channels (64 in SRGAN paper).
+            nb:    Number of residual blocks (16 in SRGAN paper).
             scale: Upscaling factor (8 for Experiment A/B, 16 for Experiment C).
         """
         super().__init__()
         self._scale = scale
         self.nf = nf
         self.nb = nb
-        self.gc = gc
+        self._n_upsample = {8: 3, 16: 4}[scale]
 
-        # TODO(me): define layers here (conv_in, body, conv_body, upsamplers, conv_hr, conv_out)
-        # Build them in __init__ so they're registered as parameters.
-        # Example first layer:
-        #   self.conv_in = nn.Conv2d(3, nf, 3, 1, 1, bias=True)
+        # TODO(me): define layers here (conv1, body, conv2, upsample, conv3).
+        #
+        # STEP 1 — initial conv + PReLU:
+        #   self.conv1 = nn.Sequential(nn.Conv2d(3, nf, 9, 1, 4), nn.PReLU())
+        #
+        # STEP 2 — residual body (nb ResidualBlocks, defined as a small inner class or module):
+        #   ResidualBlock: x + Conv(nf,nf,3,p1) → BN → PReLU → Conv(nf,nf,3,p1) → BN
+        #   self.body = nn.Sequential(*[ResidualBlock(nf) for _ in range(nb)])
+        #
+        # STEP 3 — post-body conv (for long residual connection):
+        #   self.conv2 = nn.Sequential(nn.Conv2d(nf, nf, 3, 1, 1), nn.BatchNorm2d(nf))
+        #
+        # STEP 4 — upsample blocks (self._n_upsample of them, one per ×2 step):
+        #   ups = []
+        #   for _ in range(self._n_upsample):
+        #       ups += [nn.Conv2d(nf, nf * 4, 3, 1, 1), nn.PixelShuffle(2), nn.PReLU()]
+        #   self.upsample = nn.Sequential(*ups)
+        #
+        # STEP 5 — output conv:
+        #   self.conv3 = nn.Conv2d(nf, 3, 9, 1, 4)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """Map LR → SR.
@@ -158,22 +161,22 @@ class SRGenerator(nn.Module):
         Returns:
             [B, 3, H_lr * scale, W_lr * scale]  approximately in [0, 1].
 
-        TODO(me): implement the RRDB generator forward pass.
-        WHY: the generator is the core of the GAN — it must learn to map LR→HR
-             while satisfying both the discriminator (perceptual quality) and the
-             pixel/perceptual losses (fidelity to the HR ground truth).
+        TODO(me): implement the SRGAN generator forward pass.
         INPUT:  x [B, 3, H_lr, W_lr]  float32  [0, 1]
         OUTPUT: [B, 3, H_lr*scale, W_lr*scale]  float32  approximately [0, 1]
 
-        REF (SISR): SISR/models/rrdbnet.py : RRDBNet.forward()
-        WHAT IS DIFFERENT: three ×2 upsamplers for x8 (SISR uses two for x4).
-                           For x16: four ×2 upsamplers.
+        ALGORITHM:
+            feat1 = self.conv1(x)             # [B, nf, H, W]  initial features
+            feat  = self.body(feat1)          # [B, nf, H, W]  through residual blocks
+            feat  = self.conv2(feat) + feat1  # long residual: add conv1 output back
+            feat  = self.upsample(feat)       # [B, nf, H*scale, W*scale]
+            return self.conv3(feat)           # [B, 3, H*scale, W*scale]
         """
         if self._PLACEHOLDER_FORWARD:
             # Placeholder: bicubic upsample (correct shape, no learned content)
             return F.interpolate(x, scale_factor=self._scale, mode="bicubic", align_corners=False)
 
-        # TODO(me): replace with RRDB-based implementation
+        # TODO(me): replace with SRGAN-based implementation
         raise NotImplementedError(
             "TODO(me): implement SRGenerator.forward() — set _PLACEHOLDER_FORWARD=False first"
         )
@@ -202,11 +205,11 @@ class GANModel(nn.Module):
     _PLACEHOLDER_FORWARD = True  # mirrors SRGenerator flag for check scripts
 
     def __init__(
-        self, nf: int = 64, nb: int = 16, gc: int = 32, scale: int = 8,
+        self, nf: int = 64, nb: int = 16, scale: int = 8,
         loss_weights: dict = None,
     ) -> None:
         super().__init__()
-        self.generator = SRGenerator(nf=nf, nb=nb, gc=gc, scale=scale)
+        self.generator = SRGenerator(nf=nf, nb=nb, scale=scale)
         self.discriminator = Discriminator()
 
         w = loss_weights or {"pixel": 1.0, "perceptual": 0.1, "adversarial": 0.005}
@@ -225,7 +228,6 @@ class GANModel(nn.Module):
         return cls(
             nf=cfg.get("nf", 64),
             nb=cfg.get("nb", 16),
-            gc=cfg.get("gc", 32),
             scale=cfg.get("scale", 8),
             loss_weights=cfg.get("loss_weights"),
         )
@@ -274,18 +276,12 @@ class GANModel(nn.Module):
         OUTPUT: scalar loss tensor
 
         APPROACH (standard BCE):
-            real_logits = self.discriminator(real)         # [B, 1] scores for real
-            fake_logits = self.discriminator(fake_detached)# [B, 1] scores for fake
+            real_logits = self.discriminator(real)          # [B, 1] scores for real
+            fake_logits = self.discriminator(fake_detached) # [B, 1] scores for fake
             # Real should be classified as 1, fake as 0
             d_loss = (self._bce(real_logits, torch.ones_like(real_logits)) +
                       self._bce(fake_logits, torch.zeros_like(fake_logits)))
             return d_loss
-
-        ALTERNATIVE (relativistic from SISR USRGAN, SISR/train/train_usrgan.py lines 290-307):
-            real_rel = real_logits - fake_logits.mean()
-            fake_rel = fake_logits - real_logits.mean()
-            d_loss = (self._bce(real_rel, torch.ones_like(real_rel)) +
-                      self._bce(fake_rel, torch.zeros_like(fake_rel)))
         """
         raise NotImplementedError(
             "TODO(me): implement GANModel.discriminator_step() in src/models/gan.py"
@@ -307,13 +303,11 @@ class GANModel(nn.Module):
 
         TODO(me): implement generator loss.
         WHY: the generator must minimise three terms:
-             (1) pixel loss    — SR should be close to HR in pixel space.
+             (1) pixel loss      — SR should be close to HR in pixel space.
              (2) perceptual loss — SR should match HR in VGG feature space.
              (3) adversarial loss — SR should fool the discriminator.
         INPUT:  sr, hr both [B,3,H,W] float32 [0,1]
         OUTPUT: scalar loss tensor
-
-        REF (SISR): SISR/train/train_usrgan.py lines 309-328.
 
         APPROACH:
             # Pixel loss (L1)
@@ -324,15 +318,8 @@ class GANModel(nn.Module):
             l_perc = torch.mean(torch.abs(vgg(sr) - vgg(hr)))
 
             # Adversarial loss: generator wants the discriminator to say SR is real
-            fake_logits  = self.discriminator(sr)
-            real_logits  = self.discriminator(hr).detach()  # stop grads through D
-            # For standard BCE:
+            fake_logits = self.discriminator(sr)
             l_adv = self._bce(fake_logits, torch.ones_like(fake_logits))
-            # For relativistic (matches SISR):
-            #   real_rel = real_logits - fake_logits.mean()
-            #   fake_rel = fake_logits - real_logits.mean()
-            #   l_adv = (self._bce(real_rel, torch.zeros_like(real_rel)) +
-            #            self._bce(fake_rel, torch.ones_like(fake_rel)))
 
             g_loss = self.w_pixel * l_pixel + self.w_perceptual * l_perc + self.w_adv * l_adv
             return g_loss

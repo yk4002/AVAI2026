@@ -1,9 +1,6 @@
 # src/metrics/evaluate.py
 #
-# Provenance: ported from SISR/metrics/reference.py (student-written original).
-# Changes for AVAI2026: added per-method docstrings explaining every convention
-# choice so you can describe your evaluation setup accurately in the report.
-# No changes to the actual computation logic.
+
 #
 import numpy as np
 import torch
@@ -54,7 +51,6 @@ class ReferenceMetrics:
             python -c "import lpips; lpips.LPIPS(net='alex')"
         This caches the weights in ~/.cache/torch/hub/checkpoints/.
         Copy that directory to the lab machine before running experiments.
-        See docs/DATA_SETUP.md for the full list of files to pre-download.
     """
 
     def __init__(self, device: torch.device, use_lpips: bool = True) -> None:

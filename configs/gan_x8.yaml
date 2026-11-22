@@ -1,19 +1,7 @@
-# configs/gan_x8.yaml
-# Simple GAN trained for x8 bicubic SR on DIV2K.
-#
-# Generator: RRDB-based network with three successive x2 upsamplers (= x8 total).
-# Discriminator: VGG-style patch discriminator (ported from SISR).
-# Loss: pixel (L1) + perceptual (VGG19) + adversarial (BCE).
-#
-# lr_generation: "preloaded"  — load official DIV2K LR bicubic x8 images from disk.
-#   This is the standard approach for GAN-based SR: the network learns to map the
-#   known bicubic degradation to HR, without needing explicit kernel/noise inputs.
-
 dataset:
   root: "data/DIV2K"
   scale: 8
-  lr_generation: "preloaded"  # use official DIV2K LR bicubic x8 images
-  patch_size: 128              # HR patch; LR patch = 128 / 8 = 16 pixels
+  patch_size: 128   # HR patch; LR = 128/8 = 16 pixels
   patches_per_epoch: 4000
 
 training:
@@ -32,13 +20,12 @@ training:
 
 model:
   name: "gan"
-  nf: 64                      # base number of feature channels in generator
-  nb: 16                      # number of RRDB blocks (original Real-ESRGAN uses 23; 16 is simpler)
-  gc: 32                      # growth channels inside each dense block
+  nf: 64    # feature channels in generator
+  nb: 16    # number of residual blocks (SRGAN paper uses 16)
   loss_weights:
-    pixel: 1.0                # L1 pixel loss weight
-    perceptual: 0.1           # VGG perceptual loss weight
-    adversarial: 0.005        # adversarial loss weight (kept small so pixel loss dominates early)
+    pixel: 1.0
+    perceptual: 0.1
+    adversarial: 0.005
 
 output:
   checkpoints: "checkpoints/gan_x8"

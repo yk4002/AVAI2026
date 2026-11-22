@@ -85,7 +85,7 @@ def _compute_image_metrics(
     WHAT CHANGES THE NUMBER (document in report):
         - shave=scale removes border pixels; omitting shave gives higher PSNR.
         - Y-channel vs RGB PSNR: this code uses Y-channel (see ReferenceMetrics).
-        - LPIPS needs weights pre-downloaded; see docs/DATA_SETUP.md.
+        - LPIPS weights download automatically on first run (requires internet).
     """
     raise NotImplementedError(
         "TODO(me): implement _compute_image_metrics() in scripts/evaluate.py\n"
@@ -179,7 +179,6 @@ def evaluate(
         root=Path(cfg["dataset"]["root"]),
         split="valid",
         scale=base_scale,
-        lr_generation="preloaded",
     )
     valid_loader = DataLoader(valid_ds, batch_size=1, shuffle=False, num_workers=0)
 

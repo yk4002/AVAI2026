@@ -22,11 +22,7 @@ class Logger:
         self._headers_written = self.csv_path.exists()
 
     def log(self, step: int, metrics: Dict[str, Any]) -> None:
-        """Log *metrics* at training *step*.
-
-        Prints a human-readable line to stdout and appends a row to the CSV.
-        The CSV header is written once; on resume the existing file is appended to.
-        """
+    
         row = {"step": step, **metrics}
 
         # Stdout: format floats to 6 dp, leave other types as-is

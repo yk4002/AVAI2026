@@ -1,47 +1,33 @@
-# configs/transformer_x8.yaml
-# Transformer-based SR for x8 on DIV2K.
-#
-# Architecture (see src/models/transformer.py for details):
-#   Patch embed → N × Transformer blocks → Pixel-shuffle upsample head (x8)
-# Window size = 8: LR input must have H, W divisible by 8.
-#   - train LR patch = 16 → 2 × 2 windows: minimal but workable.
-#   - If you have memory headroom, increase patch_size to 192 (LR=24, 3×3 windows).
-#
-# embed_dim and depths are deliberately smaller than the original SwinIR to fit
-# on a typical lab GPU and to keep the model complexity manageable for a coursework.
-
 dataset:
   root: "data/DIV2K"
   scale: 8
-  lr_generation: "preloaded"
-  patch_size: 128              # HR patch; LR patch = 128 / 8 = 16 pixels
+  patch_size: 128
   patches_per_epoch: 4000
 
 training:
   device: "cuda"
   seed: 42
-  batch_size: 4               # attention is memory-intensive; reduce if OOM
+  batch_size: 4     # attention is memory-intensive; reduce to 2 if OOM
   num_workers: 4
   total_iters: 100000
-  learning_rate: 0.0002       # 2e-4 matches SwinIR paper
+  learning_rate: 0.0002
   lr_scheduler:
     type: "step"
-    step: 50000               # halve lr every 50k iters
+    step: 50000
     gamma: 0.5
   log_every: 100
   val_every: 5000
   save_every: 10000
   resume: null
-  mixed_precision: false      # keep False until you verify numerical stability
+  mixed_precision: false
 
 model:
   name: "transformer"
-  embed_dim: 64               # channel width (SwinIR uses 180; 64 is simpler)
-  depths: [4, 4, 4, 4]        # number of transformer layers per stage (SwinIR uses [6,6,6,6,6,6])
-  num_heads: [4, 4, 4, 4]     # attention heads per stage
-  window_size: 8              # spatial window size for local self-attention
-  mlp_ratio: 2.0              # MLP hidden dim = embed_dim * mlp_ratio
-  upsampler: "pixelshuffle"   # upsample head type
+  dim: 60           # feature channels per token
+  n_blocks: 6       # number of transformer blocks
+  n_heads: 4        # attention heads per block
+  window_size: 8    # local attention window size
+  mlp_ratio: 2.0    # FFN hidden dim = dim * mlp_ratio
 
 output:
   checkpoints: "checkpoints/transformer_x8"

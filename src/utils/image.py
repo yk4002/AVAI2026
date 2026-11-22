@@ -57,7 +57,6 @@ def bgr_to_y_tensor(img_bgr: np.ndarray) -> torch.Tensor:
 
     PSNR and SSIM are computed on the Y channel only (OpenCV BGR→YCrCb).
     This matches the standard SR benchmark convention.
-    See docs/CONVENTIONS.md for the rationale.
     """
     ycrcb = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2YCrCb)
     y = ycrcb[:, :, 0].astype(np.float32) / 255.0
@@ -158,56 +157,3 @@ def crop_back(
         x = x[..., :-bottom, :]
     return x
 
-
-# ---------------------------------------------------------------------------
-# VRAM-safe tiled inference
-# ---------------------------------------------------------------------------
-
-@torch.no_grad()
-def forward_chop(
-    model,
-    x: torch.Tensor,
-    scale: int,
-    shave: int = 10,
-    min_size: int = 160_000,
-) -> torch.Tensor:
-    """Recursively split *x* into 4 overlapping tiles and stitch the SR output.
-
-    Prevents OOM when running full-resolution DIV2K images through large models.
-
-    Args:
-        model: callable, maps [B, C, H, W] → [B, C, H*scale, W*scale].
-        x: [B, C, H, W] input.
-        scale: upscaling factor.
-        shave: LR-pixel overlap between adjacent tiles (prevents seam artefacts).
-        min_size: H*W threshold below which the full image is processed at once.
-    """
-    b, c, h, w = x.size()
-    if h * w <= min_size:
-        return model(x)
-
-    h_half, w_half = h // 2, w // 2
-    h_size = h_half + shave
-    w_size = w_half + shave
-
-    # Four overlapping tiles
-    x1 = x[:, :, :h_size, :w_size]
-    x2 = x[:, :, :h_size, w - w_size :]
-    x3 = x[:, :, h - h_size :, :w_size]
-    x4 = x[:, :, h - h_size :, w - w_size :]
-
-    y1 = forward_chop(model, x1, scale, shave, min_size)
-    y2 = forward_chop(model, x2, scale, shave, min_size)
-    y3 = forward_chop(model, x3, scale, shave, min_size)
-    y4 = forward_chop(model, x4, scale, shave, min_size)
-
-    h_sr, w_sr = h * scale, w * scale
-    h_half_sr, w_half_sr = h_half * scale, w_half * scale
-    h_size_sr, w_size_sr = h_size * scale, w_size * scale
-
-    out = x.new_zeros(b, c, h_sr, w_sr)
-    out[:, :, :h_half_sr, :w_half_sr] = y1[:, :, :h_half_sr, :w_half_sr]
-    out[:, :, :h_half_sr, w_half_sr:] = y2[:, :, :h_half_sr, w_size_sr - (w_sr - w_half_sr) :]
-    out[:, :, h_half_sr:, :w_half_sr] = y3[:, :, h_size_sr - (h_sr - h_half_sr) :, :w_half_sr]
-    out[:, :, h_half_sr:, w_half_sr:] = y4[:, :, h_size_sr - (h_sr - h_half_sr) :, w_size_sr - (w_sr - w_half_sr) :]
-    return out

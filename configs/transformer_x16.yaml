@@ -1,22 +1,9 @@
-# configs/transformer_x16.yaml
-# Transformer-based SR for x16 (Experiment C).
-#
-# WHAT CHANGES vs x8:
-#   - scale: 16
-#   - patch_size: 256  — LR = 256/16 = 16 pixels (2×2 windows).
-#   - batch_size: 2   — large HR patches and attention both use VRAM; reduce if OOM.
-#   - Upsampler head must output x16 instead of x8.
-#     For PixelShuffle: replace x8 head (1 PixelShuffle(8) or 3×PixelShuffle(2))
-#     with x16 (4×PixelShuffle(2)).
-#     See src/models/transformer.py TODO(me) for guidance.
-#
-# HR TARGET for x16: the SAME original HR image.
-# x16 LR = x8 LR downscaled by 2 via src/data/degradation.py:downscale_x2.
+# Experiment C: x16 upscaling.
+# PREREQUISITE: run  python scripts/prepare_x16_lr.py  once to create X16/ LR images.
 
 dataset:
   root: "data/DIV2K"
   scale: 16
-  lr_generation: "preloaded"
   patch_size: 256
   patches_per_epoch: 4000
 
@@ -39,12 +26,11 @@ training:
 
 model:
   name: "transformer"
-  embed_dim: 64
-  depths: [4, 4, 4, 4]
-  num_heads: [4, 4, 4, 4]
+  dim: 60
+  n_blocks: 6
+  n_heads: 4
   window_size: 8
   mlp_ratio: 2.0
-  upsampler: "pixelshuffle"
 
 output:
   checkpoints: "checkpoints/transformer_x16"

@@ -1,8 +1,5 @@
 # src/utils/checkpoint.py
-#
-# Thin wrappers around torch.save / torch.load.
-# The caller decides what goes into the payload dict (see scripts/train.py).
-#
+
 from pathlib import Path
 import torch
 
