@@ -1,0 +1,7 @@
+dataset:
+  root: "data"
+  scale: 16
+
+model:
+  name: "bicubic"
+  scale: 16
