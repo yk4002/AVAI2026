@@ -1,12 +1,6 @@
 # requirements.txt
 # AVAI2026 — SR coursework dependencies.
-#
-# Install with:
-#   pip install -r requirements.txt
-#
-# On lab machines with no internet, pre-build wheels on a compatible machine:
-#   pip wheel -r requirements.txt -w wheels/
-#   pip install --no-index --find-links=wheels/ -r requirements.txt
+
 
 # --- Core deep learning ---
 torch>=2.0.0

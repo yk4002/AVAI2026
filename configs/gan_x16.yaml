@@ -13,6 +13,7 @@ training:
   batch_size: 4
   num_workers: 4
   total_iters: 100000
+  pretrain_iters: 70000   # Phase 1: pixel-only pre-training (Ledig et al. §3.4)
   g_learning_rate: 0.0001
   d_learning_rate: 0.0001
   log_every: 100

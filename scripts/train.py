@@ -195,6 +195,8 @@ def _train_standard(
         best_psnr = float(ckpt.get("best_psnr", float("-inf")))
         print(f"Resumed from {resume} at iter {current_iter} | best PSNR {best_psnr:.3f}")
 
+
+
     model.train() #set to train mode
     pbar = tqdm(total=total_iters, initial=current_iter, desc="Training")
     loader_iter = iter(train_loader)
@@ -254,6 +256,8 @@ def _train_standard(
                 "config": cfg,
             })
 
+
+
     # Final save of the pth file
     save_checkpoint(ckpt_dir / "latest.pth", {
         "iter": current_iter, "best_psnr": best_psnr,
@@ -279,11 +283,17 @@ def _train_gan(
     device: torch.device,
     logger: Logger,
 ) -> None:
-    """Two-optimizer GAN training loop."""
+    """Two-phase GAN training: pixel pre-training then adversarial fine-tuning.
+
+    Phase 1 (iters 0 → pretrain_iters): generator only, L1 pixel loss.
+    Phase 2 (iters pretrain_iters → total_iters): full adversarial training
+        (discriminator step + generator step with perceptual + adversarial loss).
+    Resume works transparently: current_iter from the checkpoint determines
+    which phase to enter.
+    """
     tr_cfg = cfg["training"]
     scale = int(cfg["dataset"]["scale"])
 
-    #one optimiser for each NN
     opt_g = torch.optim.Adam(
         model.generator.parameters(), lr=float(tr_cfg["g_learning_rate"])
     )
@@ -292,52 +302,105 @@ def _train_gan(
     )
 
     amp_enabled = device.type == "cuda" and bool(tr_cfg.get("mixed_precision", True))
-    # One scaler shared between both optimizers; update() called once per iter
     scaler = torch.amp.GradScaler(device_type="cuda", enabled=amp_enabled)
 
-    metrics = ReferenceMetrics(device=device, use_lpips=False) #metrics used during training
-    ckpt_dir = Path(cfg["output"]["checkpoints"]) #checkpoint dir
-
+    pixel_criterion = nn.L1Loss()
+    metrics = ReferenceMetrics(device=device, use_lpips=False)
+    ckpt_dir = Path(cfg["output"]["checkpoints"])
 
     total_iters = int(tr_cfg["total_iters"])
-    log_every = int(tr_cfg.get("log_every", 100))
-    val_every = int(tr_cfg.get("val_every", 5000))
+    # Default: 70 % pre-training, 30 % adversarial (approximates the paper's 10:1 ratio
+    # under a reduced total budget)
+    pretrain_iters = int(tr_cfg.get("pretrain_iters", int(total_iters * 0.7)))
+    log_every  = int(tr_cfg.get("log_every",  100))
+    val_every  = int(tr_cfg.get("val_every",  5000))
     save_every = int(tr_cfg.get("save_every", 10000))
 
-    #initialise
     current_iter = 0
-    best_psnr = float("-inf")
-    running_g = running_d = 0.0
+    best_psnr    = float("-inf")
+    running_g    = running_d = 0.0
 
-    #Code to help resume training from a checkpoint
     resume = tr_cfg.get("resume")
     if resume:
         ckpt = load_checkpoint(resume, device)
-        if "g_state" in ckpt:
-            model.generator.load_state_dict(ckpt["g_state"])
-        if "d_state" in ckpt:
-            model.discriminator.load_state_dict(ckpt["d_state"])
-        if "g_optimizer" in ckpt:
-            opt_g.load_state_dict(ckpt["g_optimizer"])
-        if "d_optimizer" in ckpt:
-            opt_d.load_state_dict(ckpt["d_optimizer"])
-        if "scaler_state" in ckpt:
-            scaler.load_state_dict(ckpt["scaler_state"])
+        if "g_state"    in ckpt: model.generator.load_state_dict(ckpt["g_state"])
+        if "d_state"    in ckpt: model.discriminator.load_state_dict(ckpt["d_state"])
+        if "g_optimizer" in ckpt: opt_g.load_state_dict(ckpt["g_optimizer"])
+        if "d_optimizer" in ckpt: opt_d.load_state_dict(ckpt["d_optimizer"])
+        if "scaler_state" in ckpt: scaler.load_state_dict(ckpt["scaler_state"])
         current_iter = int(ckpt.get("iter", 0))
-        best_psnr = float(ckpt.get("best_psnr", float("-inf")))
+        best_psnr    = float(ckpt.get("best_psnr", float("-inf")))
         print(f"Resumed from {resume} at iter {current_iter}")
+
+    def _save_ckpt(path: Path) -> None:
+        save_checkpoint(path, {
+            "iter": current_iter, "best_psnr": best_psnr,
+            "g_state":     model.generator.state_dict(),
+            "d_state":     model.discriminator.state_dict(),
+            "g_optimizer": opt_g.state_dict(),
+            "d_optimizer": opt_d.state_dict(),
+            "scaler_state": scaler.state_dict(),
+            "config": cfg,
+        })
 
     model.train()
     pbar = tqdm(total=total_iters, initial=current_iter, desc="GAN Training")
     loader_iter = iter(train_loader)
+
+    # ------------------------------------------------------------------
+    # Phase 1: pixel pre-training — generator only, pure L1 loss
+    # ------------------------------------------------------------------
+    if current_iter < pretrain_iters:
+        pbar.set_description(f"Phase 1 — pixel pre-training (0→{pretrain_iters})")
+        while current_iter < pretrain_iters:
+            batch, loader_iter = _next_batch(loader_iter, train_loader)
+            lr_imgs = batch[0].to(device, non_blocking=True)
+            hr_imgs = batch[1].to(device, non_blocking=True)
+
+            opt_g.zero_grad(set_to_none=True)
+            with torch.amp.autocast(device_type=device.type, enabled=amp_enabled):
+                sr     = model.generator(lr_imgs)
+                g_loss = pixel_criterion(sr, hr_imgs)
+            scaler.scale(g_loss).backward()
+            scaler.step(opt_g)
+            scaler.update()
+
+            running_g    += float(g_loss.item())
+            current_iter += 1
+            pbar.update(1)
+
+            if current_iter % log_every == 0:
+                logger.log(current_iter, {
+                    "train/g_loss": running_g / log_every,
+                    "train/g_lr":   opt_g.param_groups[0]["lr"],
+                })
+                running_g = 0.0
+
+            if current_iter % val_every == 0:
+                val_metrics = _validate(model, valid_loader, device, scale, metrics)
+                logger.log(current_iter, val_metrics)
+                if val_metrics["val/psnr"] > best_psnr:
+                    best_psnr = val_metrics["val/psnr"]
+                    _save_ckpt(ckpt_dir / "best.pth")
+                    print(f"  → new best PSNR {best_psnr:.3f} dB — saved best.pth")
+
+            if current_iter % save_every == 0:
+                _save_ckpt(ckpt_dir / "latest.pth")
+
+        print(f"\nPhase 1 complete at iter {current_iter} | best PSNR {best_psnr:.3f} dB")
+
+    # ------------------------------------------------------------------
+    # Phase 2: adversarial fine-tuning — discriminator + generator
+    # ------------------------------------------------------------------
+    pbar.set_description(f"Phase 2 — adversarial fine-tuning ({pretrain_iters}→{total_iters})")
+    running_g = running_d = 0.0
 
     while current_iter < total_iters:
         batch, loader_iter = _next_batch(loader_iter, train_loader)
         lr_imgs = batch[0].to(device, non_blocking=True)
         hr_imgs = batch[1].to(device, non_blocking=True)
 
-
-        #D Step
+        # D step
         opt_d.zero_grad(set_to_none=True)
         with torch.amp.autocast(device_type=device.type, enabled=amp_enabled):
             with torch.no_grad():
@@ -346,72 +409,41 @@ def _train_gan(
         scaler.scale(d_loss).backward()
         scaler.step(opt_d)
 
-
-        #G step
+        # G step (pixel + perceptual + adversarial)
         opt_g.zero_grad(set_to_none=True)
         with torch.amp.autocast(device_type=device.type, enabled=amp_enabled):
-            sr = model.generator(lr_imgs)
+            sr     = model.generator(lr_imgs)
             g_loss = model.generator_step(sr, hr_imgs)
         scaler.scale(g_loss).backward()
         scaler.step(opt_g)
 
-        # Update scaler once per iteration after both backpasses
         scaler.update()
 
-        running_g += float(g_loss.item())
-        running_d += float(d_loss.item())
+        running_g    += float(g_loss.item())
+        running_d    += float(d_loss.item())
         current_iter += 1
         pbar.update(1)
 
-        #logging
         if current_iter % log_every == 0:
             logger.log(current_iter, {
                 "train/g_loss": running_g / log_every,
                 "train/d_loss": running_d / log_every,
-                "train/g_lr": opt_g.param_groups[0]["lr"],
+                "train/g_lr":   opt_g.param_groups[0]["lr"],
             })
             running_g = running_d = 0.0
 
-        #validation metric evaluation and saving state
         if current_iter % val_every == 0:
-            val_metrics = _validate(model, valid_loader, device, scale, metrics, model.generator_step)
+            val_metrics = _validate(model, valid_loader, device, scale, metrics)
             logger.log(current_iter, val_metrics)
-
             if val_metrics["val/psnr"] > best_psnr:
                 best_psnr = val_metrics["val/psnr"]
-                save_checkpoint(ckpt_dir / "best.pth", {
-                    "iter": current_iter, "best_psnr": best_psnr,
-                    "g_state": model.generator.state_dict(),
-                    "d_state": model.discriminator.state_dict(),
-                    "g_optimizer": opt_g.state_dict(),
-                    "d_optimizer": opt_d.state_dict(),
-                    "scaler_state": scaler.state_dict(),
-                    "config": cfg,
-                })
+                _save_ckpt(ckpt_dir / "best.pth")
                 print(f"  → new best PSNR {best_psnr:.3f} dB — saved best.pth")
 
-        #saving state
         if current_iter % save_every == 0:
-            save_checkpoint(ckpt_dir / "latest.pth", {
-                "iter": current_iter, "best_psnr": best_psnr,
-                "g_state": model.generator.state_dict(),
-                "d_state": model.discriminator.state_dict(),
-                "g_optimizer": opt_g.state_dict(),
-                "d_optimizer": opt_d.state_dict(),
-                "scaler_state": scaler.state_dict(),
-                "config": cfg,
-            })
+            _save_ckpt(ckpt_dir / "latest.pth")
 
-    #saving latest checkpoints
-    save_checkpoint(ckpt_dir / "latest.pth", {
-        "iter": current_iter, "best_psnr": best_psnr,
-        "g_state": model.generator.state_dict(),
-        "d_state": model.discriminator.state_dict(),
-        "g_optimizer": opt_g.state_dict(),
-        "d_optimizer": opt_d.state_dict(),
-        "scaler_state": scaler.state_dict(),
-        "config": cfg,
-    })
+    _save_ckpt(ckpt_dir / "latest.pth")
     pbar.close()
     print(f"\nGAN training complete at iter {current_iter} | best PSNR {best_psnr:.3f} dB")
 
@@ -437,7 +469,7 @@ def _save_loss_plot(log_path: Path, out_path: Path, is_gan: bool) -> None:
         iters, vals = [], []
         for r in rows:
             if r.get(key, "") not in ("", "nan"):
-                iters.append(int(r["iter"]))
+                iters.append(int(r["step"]))
                 vals.append(float(r[key]))
         return iters, vals
 

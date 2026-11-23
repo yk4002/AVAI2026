@@ -42,13 +42,15 @@ import numpy as np
 # Constants
 # ---------------------------------------------------------------------------
 
-METHODS = ["deep_unfolding", "gan", "transformer"]
+METHODS = ["bicubic", "deep_unfolding", "gan", "transformer"]
 METHOD_LABELS = {
+    "bicubic":        "Bicubic",
     "deep_unfolding": "Deep Unfolding",
     "gan":            "GAN",
     "transformer":    "Transformer",
 }
 COLORS = {
+    "bicubic":        "#9E9E9E",
     "deep_unfolding": "#2196F3",
     "gan":            "#F44336",
     "transformer":    "#4CAF50",
@@ -697,7 +699,7 @@ def _parse_args() -> argparse.Namespace:
     p.add_argument("--out_dir",     default="figures",
                    help="Output directory for all figures (default: figures/)")
     p.add_argument("--methods", nargs="+", default=METHODS,
-                   choices=METHODS, help="Methods to include (default: all three)")
+                   choices=METHODS, help="Methods to include (default: all four)")
     p.add_argument("--skip_qualitative", action="store_true",
                    help="Skip qualitative grids (useful if no images saved yet)")
     return p.parse_args()

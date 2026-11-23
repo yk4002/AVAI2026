@@ -95,7 +95,7 @@ def _apply_condition(
 
 def evaluate(
     cfg: dict,
-    checkpoint_path: "Path | str",
+    checkpoint_path: "Path | str | None",
     condition: str,
     output_dir: "Path | str",
     device: torch.device,
@@ -123,16 +123,18 @@ def evaluate(
         cfg["model"]["scale"] = cfg["dataset"]["scale"]
     model = build_model(model_name, cfg["model"]).to(device)
 
-    ckpt = load_checkpoint(checkpoint_path, device)
-    # Detect checkpoint type (single model vs GAN)
-    if "g_state" in ckpt:
-        model.generator.load_state_dict(ckpt["g_state"])
-    elif "model_state" in ckpt:
-        model.load_state_dict(ckpt["model_state"])
+    if checkpoint_path is not None:
+        ckpt = load_checkpoint(checkpoint_path, device)
+        if "g_state" in ckpt:
+            model.generator.load_state_dict(ckpt["g_state"])
+        elif "model_state" in ckpt:
+            model.load_state_dict(ckpt["model_state"])
+        else:
+            model.load_state_dict(ckpt)
+        print(f"Loaded {model_name} from {checkpoint_path}")
     else:
-        model.load_state_dict(ckpt)
+        print(f"Using {model_name} (no checkpoint needed)")
     model.eval()
-    print(f"Loaded {model_name} from {checkpoint_path}")
 
     # --- Dataset: always use official validation LR for the base scale ---
     # For condition="x16": load x8 LR from X8/ so that _apply_condition's
@@ -209,7 +211,8 @@ def _parse_args():
     """
     p = argparse.ArgumentParser(description="Evaluate an SR model on DIV2K validation")
     p.add_argument("--config", required=True)
-    p.add_argument("--checkpoint", required=True)
+    p.add_argument("--checkpoint", default=None,
+                   help="Path to model checkpoint (.pth). Omit for bicubic baseline.")
     p.add_argument("--condition", required=True,
                    help="baseline_x8 | noise_10 | noise_25 | noise_50 | x16")
     p.add_argument("--results_dir", default="results",

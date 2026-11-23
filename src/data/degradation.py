@@ -4,6 +4,7 @@
 #   add_gaussian_noise — used in Experiment B (noise impact).
 #   downscale_x2       — used in Experiment C (x16 downscaling).
 #
+
 from __future__ import annotations
 from typing import Optional
 import torch
@@ -34,7 +35,6 @@ def add_gaussian_noise(
 
 
 
-
 def downscale_x2(lr_x8: torch.Tensor) -> torch.Tensor:
     """Bicubic ×0.5 downsample: x8 LR → x16 LR (Experiment C).
 
@@ -44,17 +44,10 @@ def downscale_x2(lr_x8: torch.Tensor) -> torch.Tensor:
     Returns:
         [B, 3, H//2, W//2] (or [3, H//2, W//2]), clamped to [0, 1].
 
-    ALGORITHM:
-        unbatched = lr_x8.dim() == 3
-        if unbatched:
-            lr_x8 = lr_x8.unsqueeze(0)         # add batch dim
-        out = F.interpolate(lr_x8, scale_factor=0.5, mode='bicubic', antialias=True)
-        out = out.clamp(0.0, 1.0)
-        return out.squeeze(0) if unbatched else out
     """
     unbatched = lr_x8.dim() == 3
     if unbatched:
         lr_x8 = lr_x8.unsqueeze(0)
-    out = F.interpolate(lr_x8, scale_factor=0.5, mode="bicubic", antialias=True)
+    out = F.interpolate(lr_x8, scale_factor=0.5, mode="bicubic", antialias=True) #equivalent to downsampling
     out = out.clamp(0.0, 1.0)
     return out.squeeze(0) if unbatched else out

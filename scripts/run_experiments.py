@@ -25,7 +25,7 @@ from scripts.evaluate import evaluate
 # Experiment matrix
 # ---------------------------------------------------------------------------
 
-ALL_METHODS = ["deep_unfolding", "gan", "transformer"]
+ALL_METHODS = ["bicubic", "deep_unfolding", "gan", "transformer"]
 
 ALL_CONDITIONS = [
     "baseline_x8",   # Experiment A
@@ -130,36 +130,43 @@ def run_all(
             print(f"  Method: {method}  |  Condition: {condition}")
             print(f"{'='*60}")
 
-            config_path = (
-                METHOD_CONFIGS_X16[method] if condition == "x16" else METHOD_CONFIGS[method]
-            )
-            config_path = ROOT / config_path
+            if method == "bicubic":
+                scale = 16 if condition == "x16" else 8
+                cfg = {
+                    "model": {"name": "bicubic", "scale": scale},
+                    "dataset": {"root": str(data_root), "scale": 8},
+                }
+                ckpt_path = None
+            else:
+                config_path = (
+                    METHOD_CONFIGS_X16[method] if condition == "x16" else METHOD_CONFIGS[method]
+                )
+                config_path = ROOT / config_path
 
-            if not config_path.exists():
-                print(f"  [SKIP] Config not found: {config_path}")
-                summary_rows.append({
-                    "method": method, "condition": condition,
-                    "status": "SKIP", "error": f"config not found: {config_path}",
-                    "mean_psnr": "", "mean_ssim": "", "mean_lpips": "",
-                })
-                continue
+                if not config_path.exists():
+                    print(f"  [SKIP] Config not found: {config_path}")
+                    summary_rows.append({
+                        "method": method, "condition": condition,
+                        "status": "SKIP", "error": f"config not found: {config_path}",
+                        "mean_psnr": "", "mean_ssim": "", "mean_lpips": "",
+                    })
+                    continue
 
-            with open(config_path) as f:
-                cfg = yaml.safe_load(f)
+                with open(config_path) as f:
+                    cfg = yaml.safe_load(f)
 
-            # Override data root from CLI
-            cfg["dataset"]["root"] = str(data_root)
+                cfg["dataset"]["root"] = str(data_root)
 
-            try:
-                ckpt_path = _find_checkpoint(checkpoints_dir, method, condition)
-            except FileNotFoundError as e:
-                print(f"  [SKIP] {e}")
-                summary_rows.append({
-                    "method": method, "condition": condition,
-                    "status": "SKIP", "error": str(e),
-                    "mean_psnr": "", "mean_ssim": "", "mean_lpips": "",
-                })
-                continue
+                try:
+                    ckpt_path = _find_checkpoint(checkpoints_dir, method, condition)
+                except FileNotFoundError as e:
+                    print(f"  [SKIP] {e}")
+                    summary_rows.append({
+                        "method": method, "condition": condition,
+                        "status": "SKIP", "error": str(e),
+                        "mean_psnr": "", "mean_ssim": "", "mean_lpips": "",
+                    })
+                    continue
 
             output_dir = results_dir / method / condition
 

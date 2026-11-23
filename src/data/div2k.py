@@ -2,18 +2,7 @@
 #
 # DIV2K dataset for super-resolution experiments.
 # Returns (lr, hr) tensor pairs, float32 in [0, 1], RGB, channel-first.
-#
-# Expected folder layout (download from https://data.vision.ee.ethz.ch/cvl/DIV2K/):
-#
-#   data/DIV2K/
-#   ├── DIV2K_train_HR/              800 PNG images
-#   ├── DIV2K_train_LR_bicubic/X8/   800 LR bicubic x8 PNGs  (0001x8.png …)
-#   ├── DIV2K_valid_HR/              100 PNG images
-#   └── DIV2K_valid_LR_bicubic/X8/   100 LR bicubic x8 PNGs  (0801x8.png …)
-#
-# For x16 (Experiment C), first run:  python scripts/prepare_x16_lr.py
-# This creates DIV2K_{train,valid}_LR_bicubic/X16/ from the X8/ images.
-#
+
 from __future__ import annotations
 from pathlib import Path
 from typing import List

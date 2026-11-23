@@ -33,17 +33,16 @@ AVAI2026/
 
 ## Setup
 
+Use an anaconda environment 
+
 ```bash
 cd AVAI2026
+module load anaconda   # or: module load miniconda /python
+conda create -n avai2026 python=3.10 -y
+conda activate avai2026
 pip install -r requirements.txt
-# or:  conda env create -f environment.yml && conda activate avai2026
 ```
 
-If `pip install` is not available on the lab machine, pre-build wheels on a compatible machine and copy them over:
-```bash
-# Transfer wheels/ to lab machine, then:
-pip install --no-index --find-links=wheels/ -r requirements.txt
-```
 
 ---
 
@@ -60,7 +59,7 @@ Download from [data.vision.ee.ethz.ch/cvl/DIV2K](https://data.vision.ee.ethz.ch/
 | `DIV2K_train_LR_bicubic_X8.zip` | 800 LR x8 training images | `data/DIV2K/DIV2K_train_LR_bicubic/X8/` |
 | `DIV2K_valid_LR_bicubic_X8.zip` | 100 LR x8 validation images | `data/DIV2K/DIV2K_valid_LR_bicubic/X8/` |
 
-### 2. Pre-cache model weights (do this before the lab machine, which has no internet)
+### 2. Pre-cache model weights (make sure these are installed from command line on lab machine)
 
 ```python
 # LPIPS (AlexNet)
@@ -73,13 +72,6 @@ vgg19(weights=VGG19_Weights.IMAGENET1K_V1)
 
 Both cache to `~/.cache/torch/hub/checkpoints/` — transfer that directory to the lab machine.
 
----
-
-## SSH into lab machine
-
-```bash
-ssh USERNAME@rd-mvb-linuxlab.bristol.ac.uk
-```
 
 ---
 
