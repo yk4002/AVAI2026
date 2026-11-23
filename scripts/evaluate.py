@@ -4,28 +4,7 @@
 # Evaluation script: given a model checkpoint and a test condition,
 # runs inference on the DIV2K validation set and writes per-image and
 # mean metrics to a CSV file, plus saves example SR images.
-#
-# Usage:
-#   python scripts/evaluate.py \
-#       --config configs/gan_x8.yaml \
-#       --checkpoint checkpoints/gan_x8/best.pth \
-#       --condition baseline_x8 \
-#       --output_dir results/gan_x8/baseline_x8
-#
-# Conditions:
-#   baseline_x8          clean LR bicubic x8 (no noise, no extra downscale)
-#   noise_<sigma>        e.g. noise_10, noise_25, noise_50  (sigma on [0,255] scale)
-#   x16                  further downscale x8 LR by ×2 → evaluate at x16
-#
-# WHAT IS IMPLEMENTED:
-#   - CLI parsing, config loading, model/checkpoint loading.
-#   - Loop structure over the validation set.
-#   - Saving SR images to output_dir/images/.
-#   - Writing results to output_dir/results.csv.
-#
-# TODO(me): implement _compute_image_metrics().
-#   Fill in that one function and the rest of the pipeline runs automatically.
-#
+
 from __future__ import annotations
 
 import argparse
@@ -51,7 +30,7 @@ from torch.utils.data import DataLoader
 
 
 # ---------------------------------------------------------------------------
-# Metric computation — TODO(me)
+# Metric computation
 # ---------------------------------------------------------------------------
 
 def _compute_image_metrics(
@@ -70,23 +49,6 @@ def _compute_image_metrics(
 
     Returns:
         dict with keys "psnr" (float), "ssim" (float), "lpips" (float).
-
-    TODO(me): implement the metric computation.
-    WHY: this is the core of the evaluation pipeline. Getting the conventions
-         right here determines the numbers you report in your paper.
-    INPUT:  sr, hr both [1, 3, H, W] float32 [0, 1] (batch size = 1)
-    OUTPUT: {"psnr": float, "ssim": float, "lpips": float}
-
-    REF (SISR): SISR/metrics/reference.py : ReferenceMetrics.compute()
-    HOW:
-        1. Convert sr and hr from tensor [1,3,H,W] to BGR numpy uint8 [H,W,3]
-           using tensor_to_bgr() from src.utils.image.
-        2. Call metrics.compute(sr_bgr, hr_bgr, shave=scale).
-        3. Return the resulting dict.
-    WHAT CHANGES THE NUMBER (document in report):
-        - shave=scale removes border pixels; omitting shave gives higher PSNR.
-        - Y-channel vs RGB PSNR: this code uses Y-channel (see ReferenceMetrics).
-        - LPIPS weights download automatically on first run (requires internet).
     """
     sr_bgr = tensor_to_bgr(sr)
     hr_bgr = tensor_to_bgr(hr)
@@ -118,7 +80,7 @@ def _apply_condition(
         return lr, 8
 
     if condition == "x16":
-        lr = downscale_x2(lr)  # x8 LR → x16 LR (TODO in degradation.py)
+        lr = downscale_x2(lr)
         return lr, 16
 
     raise ValueError(
@@ -174,11 +136,15 @@ def evaluate(
     print(f"Loaded {model_name} from {checkpoint_path}")
 
     # --- Dataset: always use official validation LR for the base scale ---
-    base_scale = int(cfg["dataset"]["scale"])
+    # For condition="x16": load x8 LR from X8/ so that _apply_condition's
+    # downscale_x2 produces the correct x16-effective input.  Using the x16
+    # config's scale (16) would load from X16/ and downscale_x2 would then
+    # halve it again to x32-effective — producing SR at ~half HR size.
+    dataset_scale = 8 if condition == "x16" else int(cfg["dataset"]["scale"])
     valid_ds = DIV2KDataset(
         root=Path(cfg["dataset"]["root"]),
         split="valid",
-        scale=base_scale,
+        scale=dataset_scale,
     )
     valid_loader = DataLoader(valid_ds, batch_size=1, shuffle=False, num_workers=0)
 
@@ -200,7 +166,6 @@ def evaluate(
         with torch.no_grad():
             sr = model.infer(lr, scale=actual_scale)
 
-        # Compute metrics — TODO(me) in _compute_image_metrics above
         result = _compute_image_metrics(sr, hr, metrics, actual_scale)
         result["image_index"] = i
         result["condition"] = condition
@@ -257,33 +222,16 @@ def _parse_args():
     p.add_argument("--condition", required=True,
                    help="baseline_x8 | noise_10 | noise_25 | noise_50 | x16")
     p.add_argument("--output_dir", required=True)
-    p.add_argument("--device", default=None)
     p.add_argument("--n_save", type=int, default=10,
                    help="Number of SR images to save")
     return p.parse_args()
-
-
-def _select_device(s):
-    """Resolve a device string to a :class:`torch.device`.
-
-    Args:
-        s: ``"cuda"``, ``"cpu"``, ``"auto"``, or ``None``.
-
-    Returns:
-        The resolved :class:`torch.device`.
-    """
-    if s in (None, "auto"):
-        return torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    if s == "cuda":
-        return torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    return torch.device(s)
 
 
 if __name__ == "__main__":
     args = _parse_args()
     with open(args.config) as f:
         cfg = yaml.safe_load(f)
-    device = _select_device(args.device or cfg["training"].get("device", "cuda"))
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     evaluate(
         cfg=cfg,
         checkpoint_path=args.checkpoint,

@@ -1,21 +1,8 @@
 # src/models/transformer.py
 #
 # Transformer-based SR model using local window self-attention.
-#
-# Architecture (simplified SwinIR — no shifted windows or RSTB):
-#
-#   patch_embed   Conv2d(3→dim, 3×3)
-#   n_blocks ×    TransformerBlock(dim, n_heads, window_size)
-#                 Each block: LN → WindowAttention → LN → FFN, with residuals
-#   conv_after    Conv2d(dim→dim, 3×3)  +  residual from patch_embed
-#   upsample      log2(scale) × [Conv2d(dim→dim*4, 3×3) + PixelShuffle(2)]
-#   conv_out      Conv2d(dim→3, 3×3)
-#   global res    + bicubic_upsample(input)
-#
-# REF: Liang et al., "SwinIR: Image Restoration Using Swin Transformer",
-#      ICCV 2021. https://github.com/JingyunLiang/SwinIR
-#      (This is a simplified version: no shifted windows, smaller model.)
-#
+# Architecture (simplified SwinIR — no shifted windows or RSTB) # is this needed?
+
 from __future__ import annotations
 from typing import List
 import torch
@@ -99,7 +86,7 @@ class _WindowAttention(nn.Module):
 
 
 # ---------------------------------------------------------------------------
-# Transformer block — TODO(me)
+# Transformer block
 # ---------------------------------------------------------------------------
 
 class TransformerBlock(nn.Module):
@@ -161,11 +148,10 @@ class TransformerBlock(nn.Module):
 
 
 # ---------------------------------------------------------------------------
-# SR Transformer — TODO(me)
+#Full Transformer arch in a class
 # ---------------------------------------------------------------------------
-
 class SRTransformer(nn.Module):
-    """Transformer-based single-image super-resolution model.
+    """Transformer-based SR model.
 
     Args:
         dim:         Feature channels (token dimension).
@@ -239,13 +225,13 @@ class SRTransformer(nn.Module):
 
         x_up = F.interpolate(x, scale_factor=self._scale, mode="bicubic", align_corners=False)
 
-        feat = self.patch_embed(x)
-        feat_seq = feat.flatten(2).transpose(1, 2)
+        feat_embed = self.patch_embed(x)
+        feat_seq = feat_embed.flatten(2).transpose(1, 2)
         for block in self.blocks:
             feat_seq = block(feat_seq, H, W)
         feat = feat_seq.transpose(1, 2).view(B, -1, H, W)
 
-        feat = self.conv_after(feat) + self.patch_embed(x)
+        feat = self.conv_after(feat) + feat_embed
         feat = self.upsample(feat)
 
         return self.conv_out(feat) + x_up

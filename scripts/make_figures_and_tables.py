@@ -117,7 +117,7 @@ def load_summary(results_dir: Path) -> dict:
     path = results_dir / "summary.csv"
     data: dict = {}
     if not path.exists():
-        print(f"  [WARN] summary.csv not found at {path} — quantitative plots will be empty.")
+        print(f"  [WARN] summary.csv not found at {path}, plots will be empty.")
         return data
 
     with open(path, newline="") as f:
@@ -141,7 +141,7 @@ def _load_train_log(log_path: Path) -> dict:
     """Read a training log CSV and return separate train / val sequences.
 
     The Logger (src/utils/log.py) writes train and val metrics into the same
-    CSV using the first row's keys as column headers. Val rows (val/psnr,
+    CSV with first row's keys as column headers. Val rows (val/psnr,
     val/ssim) end up in the train columns. We recover them by value range:
     PSNR for SR is always > 10 dB, while L1 loss is always < 1.0.
 
@@ -259,7 +259,7 @@ def _load_train_log(log_path: Path) -> dict:
 # ---------------------------------------------------------------------------
 
 def plot_4_1_comparison(summary: dict, methods: list, out_dir: Path) -> None:
-    """Bar chart of PSNR / SSIM / LPIPS at baseline_x8 for all methods.
+    """Bar chart of PSNR / SSIM / LPIPS at x8 for all three methods.
 
     Args:
         summary:  Loaded via load_summary().

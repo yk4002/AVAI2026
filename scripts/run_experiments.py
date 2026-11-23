@@ -3,24 +3,7 @@
 #
 # Experiment runner: sweeps all three methods across all required conditions
 # (Experiments A, B, C) and aggregates results into a summary table.
-#
-# Experiments:
-#   A. Baseline at x8      — clean LR bicubic x8 on DIV2K validation.
-#   B. Noise degradation   — LR + Gaussian noise at sigma = {10, 25, 50} / 255.
-#   C. Further downscale   — x8 LR downscaled ×2 → model upscales x16.
-#
-# Each (method, condition) combination calls scripts/evaluate.py:evaluate().
-# If a TODO in that function is unfinished, this script fails early with a
-# clear NotImplementedError message pointing to the right file.
-#
-# Usage (run from AVAI2026 project root):
-#   python scripts/run_experiments.py \
-#       --results_dir results/ \
-#       --checkpoints_dir checkpoints/ \
-#       --data_root data/DIV2K \
-#       [--methods deep_unfolding gan transformer] \
-#       [--conditions baseline_x8 noise_10 noise_25 noise_50 x16]
-#
+
 from __future__ import annotations
 
 import argparse
@@ -49,17 +32,17 @@ ALL_CONDITIONS = [
     "noise_10",       # Experiment B — low noise
     "noise_25",       # Experiment B — medium noise
     "noise_50",       # Experiment B — high noise
-    "x16",            # Experiment C
+    "x16",            # Experiment C - x16 degradation
 ]
 
-# Map method name → config file
+# Mapping method names to config files
 METHOD_CONFIGS = {
     "deep_unfolding": "configs/deep_unfolding_x8.yaml",
     "gan":            "configs/gan_x8.yaml",
     "transformer":    "configs/transformer_x8.yaml",
 }
 
-# For x16 conditions, use the x16 config (different scale / patch size)
+# x16 has a unique config (different scale / patch size)
 METHOD_CONFIGS_X16 = {
     "deep_unfolding": "configs/deep_unfolding_x16.yaml",
     "gan":            "configs/gan_x16.yaml",

@@ -13,7 +13,7 @@ class VGGPerceptualLoss(nn.Module):
     """VGG19 feature-space loss for perceptual similarity.
 
     Computes the L1 distance between VGG19 feature maps of the SR and HR images.
-    The network is frozen (no gradient flows through it).
+    Frozen network (no gradient flows through it).
 
     Layer choice:
         Default layer=35 corresponds to relu5_4 in VGG19, a common choice in

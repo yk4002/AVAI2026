@@ -2,33 +2,16 @@
 #
 # SRGAN-based GAN for x8 / x16 super-resolution.
 #
-# Discriminator:
-#   Ported from SISR/models/usrgan_utils.py : Discriminator (student-written original).
-#   No changes.
-#
-# SRGenerator:
-#   Skeleton — TODO(me) to implement the SRGAN ResNet generator.
-#   See the TODO(me) docstring for step-by-step guidance.
-#
-# GANModel:
-#   Wrapper that holds generator + discriminator.
-#   discriminator_step() and generator_step() are TODO(me).
-#   The train loop in scripts/train.py calls these methods — it is fully
-#   implemented and shows you exactly how G and D are updated each iteration.
-#
+
 from __future__ import annotations
 
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from src.utils.image import pad_to_multiple, crop_back
 from src.losses.perceptual import VGGPerceptualLoss
 
 
-# =============================================================================
-# Discriminator — ported from SISR/models/usrgan_utils.py (student-written)
-# =============================================================================
 
 class Discriminator(nn.Module):
     """VGG-style patch discriminator.
@@ -84,10 +67,8 @@ class Discriminator(nn.Module):
         return self.classifier(self.features(x))
 
 
-# =============================================================================
-# Generator
-# =============================================================================
 
+#Res Block for the generator
 class _SRResBlock(nn.Module):
     """SRGAN residual block: Conv-BN-PReLU-Conv-BN with skip connection."""
 
@@ -105,11 +86,10 @@ class _SRResBlock(nn.Module):
         return x + self.block(x)
 
 
+#Generator
 class SRGenerator(nn.Module):
     """SRGAN generator for x8 (or x{scale}) super-resolution.
 
-    Architecture (Ledig et al., "Photo-Realistic Single Image Super-Resolution
-    Using a Generative Adversarial Network", CVPR 2017):
 
         Input [B, 3, H_lr, W_lr] in [0, 1]
               │
@@ -129,8 +109,7 @@ class SRGenerator(nn.Module):
               ↓
         Output [B, 3, H_lr*scale, W_lr*scale]  approximately in [0, 1] (clamp after)
 
-    REF: Ledig et al., CVPR 2017.
-         (Original SRGAN was x4; for x8/x16 simply add more PixelShuffle(2) steps.)
+
     """
 
     def __init__(self, nf: int = 64, nb: int = 16, scale: int = 8) -> None:
@@ -175,19 +154,13 @@ class SRGenerator(nn.Module):
         return self.forward(lr).clamp(0.0, 1.0)
 
 
-# =============================================================================
-# GANModel — wraps generator + discriminator; exposes training steps as TODO
-# =============================================================================
+#define g step and d step separately
+
 
 class GANModel(nn.Module):
-    """Encapsulates the GAN generator and discriminator.
+    """Encapsulates GAN generator and discriminator.
 
-    The train loop in scripts/train.py calls:
-        1. model.discriminator_step(hr, sr_detached)  — D update
-        2. model.generator_step(sr, hr)               — G update
-
-    Both are TODO(me): you implement the loss computation; the train loop
-    provides the optimiser steps, gradient scaling, and logging.
+    The train loop calls discriminator_step then generator_step each iteration.
     """
 
     def __init__(
@@ -253,60 +226,38 @@ class GANModel(nn.Module):
         """Run inference from LR to SR, clamped to [0, 1]."""
         return self.generator(lr).clamp(0.0, 1.0)
 
-    # ------------------------------------------------------------------
-    # Training steps — TODO(me)
-    # ------------------------------------------------------------------
+
 
     def discriminator_step(
         self, real: torch.Tensor, fake_detached: torch.Tensor
     ) -> torch.Tensor:
-        """Compute the discriminator loss.
-
-        Called by the training loop AFTER generating fake_detached = G(lr).detach()
-        so that gradients do NOT flow back to the generator here.
+        """BCE loss: real→1, fake→0.
 
         Args:
-            real:           HR image [B, 3, H, W] in [0, 1]  (real samples).
-            fake_detached:  SR image [B, 3, H, W] in [0, 1]  (fake, detached).
+            real:          HR image [B, 3, H, W] in [0, 1].
+            fake_detached: SR image [B, 3, H, W] in [0, 1], detached from G.
 
         Returns:
-            d_loss: scalar tensor.
-
-        TODO(me): implement discriminator loss.
-        WHY: the discriminator must learn to distinguish real HR from fake SR.
-             Its loss signals how well it is doing; the generator uses an
-             adversarial loss to fool the discriminator.
-        INPUT:  real [B,3,H,W] float32 [0,1]; fake_detached same shape, no grad
-        OUTPUT: scalar loss tensor
-
+            Scalar discriminator loss.
         """
         real_logits = self.discriminator(real)
         fake_logits = self.discriminator(fake_detached)
         return (self._bce(real_logits, torch.ones_like(real_logits)) +
                 self._bce(fake_logits, torch.zeros_like(fake_logits)))
 
+
+
     def generator_step(
         self, sr: torch.Tensor, hr: torch.Tensor
     ) -> torch.Tensor:
-        """Compute the generator loss.
-
-        Called by the training loop AFTER sr = G(lr) (with gradients).
+        """Combined generator loss: pixel L1 + VGG perceptual + adversarial BCE.
 
         Args:
             sr: Super-resolved image [B, 3, H, W] in [0, 1].
             hr: Ground-truth HR image [B, 3, H, W] in [0, 1].
 
         Returns:
-            g_loss: scalar tensor.
-
-        TODO(me): implement generator loss.
-        WHY: the generator must minimise three terms:
-             (1) pixel loss      — SR should be close to HR in pixel space.
-             (2) perceptual loss — SR should match HR in VGG feature space.
-             (3) adversarial loss — SR should fool the discriminator.
-        INPUT:  sr, hr both [B,3,H,W] float32 [0,1]
-        OUTPUT: scalar loss tensor
-
+            Scalar generator loss.
         """
         l_pixel = self._pixel_loss(sr, hr)
 

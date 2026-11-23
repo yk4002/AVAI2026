@@ -37,14 +37,14 @@ from src.models import build_model
 
 
 # ---------------------------------------------------------------------------
-# Helpers
+# Helper functions
 # ---------------------------------------------------------------------------
 
 def _load_yaml(path: str) -> dict:
-    """Load a YAML file and return it as a plain dict.
+    """Load config file and return it as a plain dict.
 
     Args:
-        path: Path to the YAML config file.
+        path: Path to the YAML  file.
 
     Returns:
         Parsed config as a nested dict.
@@ -139,7 +139,7 @@ def _next_batch(loader_iter, loader):
 
 
 # ---------------------------------------------------------------------------
-# Standard training loop (deep_unfolding, transformer)
+# Standard training loop used for the deep unfolding and transformer methods
 # ---------------------------------------------------------------------------
 
 def _train_standard(
@@ -154,10 +154,11 @@ def _train_standard(
     tr_cfg = cfg["training"]
     scale = int(cfg["dataset"]["scale"])
 
+    #adam optimiser used
     optimizer = torch.optim.Adam(
         model.parameters(), lr=float(tr_cfg["learning_rate"])
     )
-    # LR scheduler (optional; only applied if configured)
+    # LR scheduler (optional; only applied if configured?)
     scheduler = None
     sched_cfg = tr_cfg.get("lr_scheduler")
     if sched_cfg and sched_cfg.get("type") == "step":
@@ -168,22 +169,24 @@ def _train_standard(
         )
 
     amp_enabled = device.type == "cuda" and bool(tr_cfg.get("mixed_precision", True))
-    scaler = torch.amp.GradScaler(enabled=amp_enabled)
-    criterion = nn.L1Loss()
+    scaler = torch.amp.GradScaler(device_type="cuda", enabled=amp_enabled)
+    criterion = nn.L1Loss() #used for both GAN and Transformer
     metrics = ReferenceMetrics(device=device, use_lpips=False)
 
     ckpt_dir = Path(cfg["output"]["checkpoints"])
 
+    #load sval, log and save info from the config
     total_iters = int(tr_cfg["total_iters"])
     log_every = int(tr_cfg.get("log_every", 100))
     val_every = int(tr_cfg.get("val_every", 5000))
     save_every = int(tr_cfg.get("save_every", 10000))
 
+    #initialise values
     current_iter = 0
     best_psnr = float("-inf")
     running_loss = 0.0
 
-    # Resume support
+    #code to resume training from latest checkpoint if it gets interrupted
     resume = tr_cfg.get("resume") or cfg.get("resume")
     if resume:
         ckpt = load_checkpoint(resume, device)
@@ -197,7 +200,7 @@ def _train_standard(
         best_psnr = float(ckpt.get("best_psnr", float("-inf")))
         print(f"Resumed from {resume} at iter {current_iter} | best PSNR {best_psnr:.3f}")
 
-    model.train()
+    model.train() #set to train mode
     pbar = tqdm(total=total_iters, initial=current_iter, desc="Training")
     loader_iter = iter(train_loader)
 
@@ -256,7 +259,7 @@ def _train_standard(
                 "config": cfg,
             })
 
-    # Final save
+    # Final save of the pth file
     save_checkpoint(ckpt_dir / "latest.pth", {
         "iter": current_iter, "best_psnr": best_psnr,
         "model_state": model.state_dict(),
@@ -270,7 +273,7 @@ def _train_standard(
 
 
 # ---------------------------------------------------------------------------
-# GAN training loop
+# Training function for GAN model specifically including dicriminator-generator training
 # ---------------------------------------------------------------------------
 
 def _train_gan(
@@ -281,19 +284,11 @@ def _train_gan(
     device: torch.device,
     logger: Logger,
 ) -> None:
-    """Two-optimizer GAN training loop.
-
-    The model (GANModel) exposes:
-        model.generator      — trained with opt_g
-        model.discriminator  — trained with opt_d
-        model.discriminator_step(real, fake_detached)  — TODO(me)
-        model.generator_step(sr, hr)                   — TODO(me)
-
-    The train loop provides all the plumbing; model TODOs implement the losses.
-    """
+    """Two-optimizer GAN training loop."""
     tr_cfg = cfg["training"]
     scale = int(cfg["dataset"]["scale"])
 
+    #one optimiser for each NN
     opt_g = torch.optim.Adam(
         model.generator.parameters(), lr=float(tr_cfg["g_learning_rate"])
     )
@@ -303,21 +298,23 @@ def _train_gan(
 
     amp_enabled = device.type == "cuda" and bool(tr_cfg.get("mixed_precision", True))
     # One scaler shared between both optimizers; update() called once per iter
-    scaler = torch.amp.GradScaler(enabled=amp_enabled)
+    scaler = torch.amp.GradScaler(device_type="cuda", enabled=amp_enabled)
 
-    metrics = ReferenceMetrics(device=device, use_lpips=False)
-    ckpt_dir = Path(cfg["output"]["checkpoints"])
+    metrics = ReferenceMetrics(device=device, use_lpips=False) #metrics used during training
+    ckpt_dir = Path(cfg["output"]["checkpoints"]) #checkpoint dir
+
 
     total_iters = int(tr_cfg["total_iters"])
     log_every = int(tr_cfg.get("log_every", 100))
     val_every = int(tr_cfg.get("val_every", 5000))
     save_every = int(tr_cfg.get("save_every", 10000))
 
+    #initialise
     current_iter = 0
     best_psnr = float("-inf")
     running_g = running_d = 0.0
 
-    # Resume
+    #Code to help resume training from a checkpoint
     resume = tr_cfg.get("resume")
     if resume:
         ckpt = load_checkpoint(resume, device)
@@ -344,27 +341,26 @@ def _train_gan(
         lr_imgs = batch[0].to(device, non_blocking=True)
         hr_imgs = batch[1].to(device, non_blocking=True)
 
-        # ---- Discriminator step ----------------------------------------
+
+        #D Step
         opt_d.zero_grad(set_to_none=True)
         with torch.amp.autocast(device_type=device.type, enabled=amp_enabled):
             with torch.no_grad():
                 sr_for_d = model.generator(lr_imgs)
-            # model.discriminator_step is TODO(me) — raises NotImplementedError
-            # until you implement it. The train loop is otherwise complete.
             d_loss = model.discriminator_step(hr_imgs, sr_for_d)
         scaler.scale(d_loss).backward()
         scaler.step(opt_d)
 
-        # ---- Generator step --------------------------------------------
+
+        #G step
         opt_g.zero_grad(set_to_none=True)
         with torch.amp.autocast(device_type=device.type, enabled=amp_enabled):
             sr = model.generator(lr_imgs)
-            # model.generator_step is TODO(me)
             g_loss = model.generator_step(sr, hr_imgs)
         scaler.scale(g_loss).backward()
         scaler.step(opt_g)
 
-        # Update scaler once per iteration (after both backward passes)
+        # Update scaler once per iteration after both backpasses
         scaler.update()
 
         running_g += float(g_loss.item())
@@ -372,6 +368,7 @@ def _train_gan(
         current_iter += 1
         pbar.update(1)
 
+        #logging
         if current_iter % log_every == 0:
             logger.log(current_iter, {
                 "train/g_loss": running_g / log_every,
@@ -380,6 +377,7 @@ def _train_gan(
             })
             running_g = running_d = 0.0
 
+        #validation metric evaluation and saving state
         if current_iter % val_every == 0:
             val_metrics = _validate(model, valid_loader, device, scale, metrics, model.generator_step)
             logger.log(current_iter, val_metrics)
@@ -397,6 +395,7 @@ def _train_gan(
                 })
                 print(f"  → new best PSNR {best_psnr:.3f} dB — saved best.pth")
 
+        #saving state
         if current_iter % save_every == 0:
             save_checkpoint(ckpt_dir / "latest.pth", {
                 "iter": current_iter, "best_psnr": best_psnr,
@@ -408,6 +407,7 @@ def _train_gan(
                 "config": cfg,
             })
 
+    #saving latest checkpoints
     save_checkpoint(ckpt_dir / "latest.pth", {
         "iter": current_iter, "best_psnr": best_psnr,
         "g_state": model.generator.state_dict(),
@@ -421,43 +421,21 @@ def _train_gan(
     print(f"\nGAN training complete at iter {current_iter} | best PSNR {best_psnr:.3f} dB")
 
 
-# ---------------------------------------------------------------------------
-# Entry point
-# ---------------------------------------------------------------------------
+
+
+
 
 def _parse_args():
     """Parse command-line arguments for the training entry point.
 
     Returns:
-        Parsed :class:`argparse.Namespace` with ``config``, ``device``,
-        and ``resume`` fields.
+        Parsed :class:`argparse.Namespace` with ``config`` and ``resume`` fields.
     """
     p = argparse.ArgumentParser(description="Train an SR model for AVAI2026")
     p.add_argument("--config", required=True, help="Path to YAML config file")
-    p.add_argument("--device", default=None,
-                   help="Override device from config (cuda / cpu / auto)")
     p.add_argument("--resume", default=None,
                    help="Path to checkpoint to resume from")
     return p.parse_args()
-
-
-def select_device(device_str: str) -> torch.device:
-    """Resolve a device string to a :class:`torch.device`.
-
-    Args:
-        device_str: ``"cuda"``, ``"cpu"``, ``"auto"``, or ``None``.
-                    ``"auto"`` and ``None`` choose CUDA if available.
-
-    Returns:
-        The resolved :class:`torch.device`.
-    """
-    if device_str in (None, "auto"):
-        if torch.cuda.is_available():
-            return torch.device("cuda")
-        return torch.device("cpu")
-    if device_str == "cuda":
-        return torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    return torch.device(device_str)
 
 
 def main():
@@ -465,16 +443,14 @@ def main():
     args = _parse_args()
     cfg = _load_yaml(args.config)
 
-    # CLI device overrides config device
-    device_str = args.device or cfg["training"].get("device", "cuda")
-    device = select_device(device_str)
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print(f"Using device: {device}")
 
     # Override resume from CLI if provided
     if args.resume:
         cfg["training"]["resume"] = args.resume
 
-    set_seed(int(cfg["training"].get("seed", 42)))
+    set_seed(int(cfg["training"].get("seed", 42))) #reproducability
 
     log_dir = Path(cfg["output"]["logs"])
     if cfg["model"]["name"] == "gan":
@@ -497,6 +473,7 @@ def main():
 
     train_loader, valid_loader = _build_loaders(cfg)
 
+    #train based on which model we have
     if model_name == "gan":
         _train_gan(model, train_loader, valid_loader, cfg, device, logger)
     else:

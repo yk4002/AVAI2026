@@ -7,9 +7,6 @@ from typing import Any, Dict, List, Optional
 class Logger:
     """Write training metrics to stdout and an append-only CSV file.
 
-    Pass *fields* to fix the column order up front so that train and val rows
-    always land in the correct columns (empty string for absent keys).
-
     Usage::
 
         logger = Logger(Path("logs/gan_x8"),
