@@ -54,10 +54,10 @@ Download from [data.vision.ee.ethz.ch/cvl/DIV2K](https://data.vision.ee.ethz.ch/
 
 | File | Contents | Destination |
 |---|---|---|
-| `DIV2K_train_HR.zip` | 800 HR training images | `data/DIV2K/DIV2K_train_HR/` |
-| `DIV2K_valid_HR.zip` | 100 HR validation images | `data/DIV2K/DIV2K_valid_HR/` |
-| `DIV2K_train_LR_bicubic_X8.zip` | 800 LR x8 training images | `data/DIV2K/DIV2K_train_LR_bicubic/X8/` |
-| `DIV2K_valid_LR_bicubic_X8.zip` | 100 LR x8 validation images | `data/DIV2K/DIV2K_valid_LR_bicubic/X8/` |
+| `DIV2K_train_HR.zip` | 800 HR training images | `data/DIV2K_train_HR/` |
+| `DIV2K_valid_HR.zip` | 100 HR validation images | `data/DIV2K_valid_HR/` |
+| `DIV2K_train_LR_bicubic_X8.zip` | 800 LR x8 training images | `data/DIV2K_train_LR_x8/` |
+| `DIV2K_valid_LR_bicubic_X8.zip` | 100 LR x8 validation images | `data/DIV2K_valid_LR_x8/` |
 
 ### 2. Pre-cache model weights (make sure these are installed from command line on lab machine)
 
@@ -98,7 +98,7 @@ AVAI2026/
 python scripts/prepare_x16_lr.py --data_root data
 ```
 
-Writes `DIV2K_train_LR_bicubic/X16/` and `DIV2K_valid_LR_bicubic/X16/` from the x8 images.
+Writes `DIV2K_train_LR_x16/` and `DIV2K_valid_LR_x16/` from the x8 images.
 
 ---
 

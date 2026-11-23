@@ -1,5 +1,5 @@
 # Experiment C: x16 upscaling.
-# PREREQUISITE: run  python scripts/prepare_x16_lr.py  once to create X16/ LR images.
+# PREREQUISITE: run  python scripts/prepare_x16_lr.py  once to create DIV2K_train_LR_x16/ and DIV2K_valid_LR_x16/.
 
 dataset:
   root: "data"

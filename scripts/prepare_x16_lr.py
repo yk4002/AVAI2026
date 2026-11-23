@@ -58,7 +58,7 @@ def main():
         description="Prepare DIV2K x16 LR images for Experiment C (GAN / Transformer)"
     )
     p.add_argument("--data_root", default="data",
-                   help="Path to directory containing DIV2K_train_LR_bicubic/ etc. (default: data)")
+                   help="Path to directory containing DIV2K_train_LR_x8/ etc. (default: data)")
     args = p.parse_args()
 
     root = Path(args.data_root)
