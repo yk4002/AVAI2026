@@ -158,10 +158,7 @@ Writes:
 ### 3. Run all experiments (sweep all methods × conditions)
 
 ```bash
-python scripts/run_experiments.py \
-    --results_dir results/ \
-    --checkpoints_dir checkpoints/ \
-    --data_root data
+python scripts/run_experiments.py --results_dir results/ --checkpoints_dir checkpoints/ --data_root data
 ```
 
 **Optional flags:**
@@ -185,12 +182,7 @@ python scripts/make_figures_and_tables.py
 
 **Full options:**
 ```bash
-python scripts/make_figures_and_tables.py \
-    --results_dir results \
-    --log_dir logs \
-    --out_dir figures \
-    --methods deep_unfolding gan transformer \
-    --skip_qualitative
+python scripts/make_figures_and_tables.py --results_dir results --log_dir logs  --out_dir figures --methods deep_unfolding gan transformer --skip_qualitative
 ```
 
 Writes to `figures/` (created if absent):
