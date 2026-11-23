@@ -84,6 +84,7 @@ def _build_loaders(cfg: dict):
     return train_loader, valid_loader
 
 
+#validation function
 @torch.no_grad()
 def _validate(
     model: nn.Module,
@@ -102,11 +103,12 @@ def _validate(
         lr = batch[0].to(device)
         hr = batch[1].to(device)
 
-        sr = model.infer(lr, scale=scale)
+        sr = model.infer(lr, scale=scale) #each model has an inference function
 
         if criterion is not None:
             total_loss += criterion(sr, hr).item()
 
+        #convert the sr tensors to bgr formats
         sr_bgr = tensor_to_bgr(sr)
         hr_bgr = tensor_to_bgr(hr)
         result = metrics.compute(sr_bgr, hr_bgr, shave=scale)
@@ -114,7 +116,9 @@ def _validate(
         total_ssim += result["ssim"]
         n += 1
 
-    model.train()
+    model.train() #set back to training mode
+
+    #caclulate the mean
     out = {
         "val/psnr": total_psnr / max(n, 1),
         "val/ssim": total_ssim / max(n, 1),
@@ -224,16 +228,19 @@ def _train_standard(
         current_iter += 1
         pbar.update(1)
 
+        #logging
         if current_iter % log_every == 0:
             avg_loss = running_loss / log_every
             running_loss = 0.0
             logger.log(current_iter, {"train/loss": avg_loss,
                                       "train/lr": optimizer.param_groups[0]["lr"]})
 
+        #validating
         if current_iter % val_every == 0:
             val_metrics = _validate(model, valid_loader, device, scale, metrics, criterion)
             logger.log(current_iter, val_metrics)
 
+            #updating the pth file if we find a better one
             if val_metrics["val/psnr"] > best_psnr:
                 best_psnr = val_metrics["val/psnr"]
                 save_checkpoint(ckpt_dir / "best.pth", {
@@ -246,6 +253,7 @@ def _train_standard(
                 })
                 print(f"  → new best PSNR {best_psnr:.3f} dB — saved best.pth")
 
+        #saving checkpoints
         if current_iter % save_every == 0:
             save_checkpoint(ckpt_dir / "latest.pth", {
                 "iter": current_iter, "best_psnr": best_psnr,
@@ -258,7 +266,7 @@ def _train_standard(
 
 
 
-    # Final save of the pth file
+    # Final save of the pth file after training is done (check that the best possible pth is used)
     save_checkpoint(ckpt_dir / "latest.pth", {
         "iter": current_iter, "best_psnr": best_psnr,
         "model_state": model.state_dict(),
@@ -284,12 +292,6 @@ def _train_gan(
     logger: Logger,
 ) -> None:
     """Two-phase GAN training: pixel pre-training then adversarial fine-tuning.
-
-    Phase 1 (iters 0 → pretrain_iters): generator only, L1 pixel loss.
-    Phase 2 (iters pretrain_iters → total_iters): full adversarial training
-        (discriminator step + generator step with perceptual + adversarial loss).
-    Resume works transparently: current_iter from the checkpoint determines
-    which phase to enter.
     """
     tr_cfg = cfg["training"]
     scale = int(cfg["dataset"]["scale"])
@@ -346,6 +348,7 @@ def _train_gan(
     model.train()
     pbar = tqdm(total=total_iters, initial=current_iter, desc="GAN Training")
     loader_iter = iter(train_loader)
+
 
     # ------------------------------------------------------------------
     # Phase 1: pixel pre-training — generator only, pure L1 loss
@@ -450,8 +453,6 @@ def _train_gan(
 
 
 
-
-
 def _save_loss_plot(log_path: Path, out_path: Path, is_gan: bool) -> None:
     """Read train_log.csv and save a loss + PSNR plot."""
     import matplotlib
@@ -473,8 +474,8 @@ def _save_loss_plot(log_path: Path, out_path: Path, is_gan: bool) -> None:
                 vals.append(float(r[key]))
         return iters, vals
 
-    fig, ax1 = plt.subplots(figsize=(10, 5))
-    ax2 = ax1.twinx()
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(14, 5))
+    fig.suptitle(out_path.parent.name)
 
     if is_gan:
         gi, gv = _series("train/g_loss")
@@ -490,17 +491,16 @@ def _save_loss_plot(log_path: Path, out_path: Path, is_gan: bool) -> None:
             ax1.plot(vi, vv, label="Val loss", color="tab:orange", linewidth=1.5)
         ax1.set_ylabel("L1 Loss")
 
+    ax1.set_xlabel("Iteration")
+    ax1.legend(loc="upper right")
+
     pi, pv = _series("val/psnr")
     if pi:
-        ax2.plot(pi, pv, label="Val PSNR", color="tab:green", linewidth=2)
-        ax2.set_ylabel("PSNR (dB)", color="tab:green")
-        ax2.tick_params(axis="y", labelcolor="tab:green")
+        ax2.plot(pi, pv, color="tab:green", linewidth=2)
+    ax2.set_xlabel("Iteration")
+    ax2.set_ylabel("PSNR (dB)")
+    ax2.set_title("Val PSNR")
 
-    ax1.set_xlabel("Iteration")
-    lines1, labels1 = ax1.get_legend_handles_labels()
-    lines2, labels2 = ax2.get_legend_handles_labels()
-    ax1.legend(lines1 + lines2, labels1 + labels2, loc="upper left")
-    ax1.set_title(out_path.parent.name)
     fig.tight_layout()
     fig.savefig(out_path, dpi=120)
     plt.close(fig)
@@ -529,6 +529,8 @@ def main():
     cfg = _load_yaml(args.config)
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    if device.type == "cuda":
+        torch.backends.cudnn.benchmark = True
     print(f"Using device: {device}")
 
     # Named run: redirect all outputs to runs/<name>/
