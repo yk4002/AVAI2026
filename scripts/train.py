@@ -217,6 +217,9 @@ def _train_standard(
         with torch.cuda.amp.autocast(enabled=amp_enabled):
             sr = model(lr_imgs)
             loss = criterion(sr, hr_imgs)
+            if current_iter < 5:
+                print(f"iter {current_iter}: loss={loss.item():.4f} "
+                f"sr[min={sr.min():.2f} max={sr.max():.2f} mean={sr.mean():.2f}]")
 
         scaler.scale(loss).backward()
         if use_grad_clip:

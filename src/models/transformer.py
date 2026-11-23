@@ -253,6 +253,10 @@ class SRTransformer(nn.Module):
                 nn.init.constant_(m.bias, 0)
                 nn.init.constant_(m.weight, 1.0)
         self.apply(_init_weights)
+        # Zero-init the final projection so the model starts at bicubic baseline.
+        # Residual learning then improves from there rather than fighting random noise.
+        nn.init.zeros_(self.conv_out.weight)
+        nn.init.zeros_(self.conv_out.bias)
 
     @classmethod
     def from_config(cls, cfg: dict) -> "SRTransformer":
