@@ -99,7 +99,6 @@ def evaluate(
     condition: str,
     output_dir: "Path | str",
     device: torch.device,
-    n_save: int = 10,
 ) -> Path:
     """Evaluate one model under one condition on the full DIV2K validation set.
 
@@ -137,9 +136,7 @@ def evaluate(
 
     # --- Dataset: always use official validation LR for the base scale ---
     # For condition="x16": load x8 LR from X8/ so that _apply_condition's
-    # downscale_x2 produces the correct x16-effective input.  Using the x16
-    # config's scale (16) would load from X16/ and downscale_x2 would then
-    # halve it again to x32-effective — producing SR at ~half HR size.
+    # downscale_x2 produces the correct x16-effective input.  
     dataset_scale = 8 if condition == "x16" else int(cfg["dataset"]["scale"])
     valid_ds = DIV2KDataset(
         root=Path(cfg["dataset"]["root"]),
@@ -151,7 +148,6 @@ def evaluate(
     # --- Metrics ---
     metrics = ReferenceMetrics(device=device, use_lpips=True)
 
-    save_every = max(1, len(valid_loader) // n_save)
     rows = []
     csv_path = output_dir / "results.csv"
 
@@ -172,20 +168,15 @@ def evaluate(
         result["model"] = model_name
         rows.append(result)
 
-        # Save LR | SR | HR comparison strip
-        if i % save_every == 0:
-            hr_bgr = tensor_to_bgr(hr)
-            sr_bgr = tensor_to_bgr(sr)
-            # Bicubic upsample LR to HR size for display only
-            lr_up = torch.nn.functional.interpolate(
-                lr, size=hr.shape[-2:], mode="bicubic", antialias=True
-            ).clamp(0.0, 1.0)
-            lr_bgr = tensor_to_bgr(lr_up)
-            strip = np.concatenate([lr_bgr, sr_bgr, hr_bgr], axis=1)
-            write_image_bgr(
-                strip,
-                img_dir / f"{i:04d}_{model_name}_{condition}.png",
-            )
+        # Save LR | SR | HR strip for every validation image
+        hr_bgr = tensor_to_bgr(hr)
+        sr_bgr = tensor_to_bgr(sr)
+        lr_up = torch.nn.functional.interpolate(
+            lr, size=hr.shape[-2:], mode="bicubic", antialias=True
+        ).clamp(0.0, 1.0)
+        lr_bgr = tensor_to_bgr(lr_up)
+        strip = np.concatenate([lr_bgr, sr_bgr, hr_bgr], axis=1)
+        write_image_bgr(strip, img_dir / f"{i:04d}_{model_name}_{condition}.png")
 
     # --- Write CSV ---
     if rows:
@@ -221,9 +212,8 @@ def _parse_args():
     p.add_argument("--checkpoint", required=True)
     p.add_argument("--condition", required=True,
                    help="baseline_x8 | noise_10 | noise_25 | noise_50 | x16")
-    p.add_argument("--output_dir", required=True)
-    p.add_argument("--n_save", type=int, default=10,
-                   help="Number of SR images to save")
+    p.add_argument("--results_dir", default="results",
+                   help="Base output directory; outputs go to <results_dir>/<model>/<condition>/ (default: results)")
     return p.parse_args()
 
 
@@ -231,12 +221,13 @@ if __name__ == "__main__":
     args = _parse_args()
     with open(args.config) as f:
         cfg = yaml.safe_load(f)
+    model_name = cfg["model"]["name"]
+    output_dir = ROOT / args.results_dir / model_name / args.condition
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     evaluate(
         cfg=cfg,
         checkpoint_path=args.checkpoint,
         condition=args.condition,
-        output_dir=args.output_dir,
+        output_dir=output_dir,
         device=device,
-        n_save=args.n_save,
     )

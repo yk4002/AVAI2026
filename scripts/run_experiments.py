@@ -120,7 +120,6 @@ def run_all(
     checkpoints_dir: Path,
     data_root: Path,
     device: torch.device,
-    n_save: int = 5,
 ) -> None:
     """Run all (method, condition) combinations and write a summary CSV."""
     summary_rows = []
@@ -171,7 +170,6 @@ def run_all(
                     condition=condition,
                     output_dir=output_dir,
                     device=device,
-                    n_save=n_save,
                 )
                 means = _aggregate_csv(csv_path)
                 summary_rows.append({
@@ -224,7 +222,7 @@ def _parse_args():
     Returns:
         Parsed :class:`argparse.Namespace` with ``results_dir``,
         ``checkpoints_dir``, ``data_root``, ``methods``, ``conditions``,
-        and ``n_save`` fields.
+        ``methods`` and ``conditions`` fields.
     """
     p = argparse.ArgumentParser(description="Run all AVAI2026 SR experiments")
     p.add_argument("--results_dir", default="results",
@@ -237,8 +235,6 @@ def _parse_args():
                    choices=ALL_METHODS, help="Which methods to evaluate")
     p.add_argument("--conditions", nargs="+", default=ALL_CONDITIONS,
                    choices=ALL_CONDITIONS, help="Which conditions to run")
-    p.add_argument("--n_save", type=int, default=5,
-                   help="Number of SR images to save per (method, condition)")
     return p.parse_args()
 
 
@@ -251,5 +247,4 @@ if __name__ == "__main__":
         checkpoints_dir=ROOT / args.checkpoints_dir,
         data_root=ROOT / args.data_root,
         device=_select_device(),
-        n_save=args.n_save,
     )

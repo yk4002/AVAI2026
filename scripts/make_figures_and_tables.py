@@ -540,22 +540,21 @@ def plot_qualitative(
     methods: list,
     conditions: list,
     out_dir: Path,
+    image_index: int = 0,
 ) -> None:
-    """Assemble saved SR / HR images into side-by-side comparison grids.
+    """Assemble saved LR|SR|HR strips into side-by-side comparison grids.
 
-    evaluate.py saves images at:
-        results/<method>/<condition>/images/{idx:04d}_{method}_{condition}_sr.png
-        results/<method>/<condition>/images/{idx:04d}_hr.png
+    evaluate.py saves strips at:
+        results/<method>/<condition>/images/{idx:04d}_{method}_{condition}.png
 
-    One figure is produced per condition, showing all methods' SR output plus
-    the HR ground truth for the same image index (index 0 by default, the
-    first image saved by evaluate.py).
+    One figure is produced per condition: one row per method, columns = LR | SR | HR.
 
     Args:
-        results_dir: Root results directory.
-        methods:     Ordered list of method names.
-        conditions:  Conditions for which to generate qualitative grids.
-        out_dir:     Directory to write qualitative_<condition>.png files.
+        results_dir:  Root results directory.
+        methods:      Ordered list of method names.
+        conditions:   Conditions for which to generate qualitative grids.
+        out_dir:      Directory to write qualitative_<condition>.png files.
+        image_index:  Which validation image index to show (default 0).
     """
     try:
         from PIL import Image
@@ -564,20 +563,21 @@ def plot_qualitative(
         return
 
     for cond in conditions:
-        # Each saved file is a LR|SR|HR strip: {idx}_{method}_{cond}.png
-        # Collect one strip per method for the first available index.
-        panels: list[tuple[str, "Image.Image"]] = []
+        panels: list[tuple[str, "Image.Image", "Image.Image", "Image.Image"]] = []
 
         for m in methods:
             img_dir = results_dir / m / cond / "images"
             if not img_dir.exists():
                 continue
-            strips = sorted(img_dir.glob(f"*_{m}_{cond}.png"))
-            if not strips:
-                continue
-            img = Image.open(strips[0]).convert("RGB")
+            strip_path = img_dir / f"{image_index:04d}_{m}_{cond}.png"
+            # Fallback to first available strip if requested index not saved
+            if not strip_path.exists():
+                strips = sorted(img_dir.glob(f"*_{m}_{cond}.png"))
+                if not strips:
+                    continue
+                strip_path = strips[0]
+            img = Image.open(strip_path).convert("RGB")
             w, h = img.size
-            # Strip is three equal panels: LR | SR | HR
             pw = w // 3
             lr_panel = img.crop((0,      0, pw,     h))
             sr_panel = img.crop((pw,     0, pw * 2, h))

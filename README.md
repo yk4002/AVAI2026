@@ -41,7 +41,6 @@ pip install -r requirements.txt
 
 If `pip install` is not available on the lab machine, pre-build wheels on a compatible machine and copy them over:
 ```bash
-pip wheel -r requirements.txt -w wheels/
 # Transfer wheels/ to lab machine, then:
 pip install --no-index --find-links=wheels/ -r requirements.txt
 ```
@@ -114,25 +113,30 @@ Writes `DIV2K_train_LR_bicubic/X16/` and `DIV2K_valid_LR_bicubic/X16/` from the 
 
 ### 1. Train models (run from project root, e.g. in tmux over SSH)
 
+Use `--name` to label the run. Everything for that run is saved to `runs/<name>/`.
+
 ```bash
 # Experiments A/B — x8 models
-python scripts/train.py --config configs/deep_unfolding_x8.yaml
-python scripts/train.py --config configs/gan_x8.yaml
-python scripts/train.py --config configs/transformer_x8.yaml
+python scripts/train.py --config configs/deep_unfolding_x8.yaml --name run1
+python scripts/train.py --config configs/gan_x8.yaml             --name run1
+python scripts/train.py --config configs/transformer_x8.yaml     --name run1
 
 # Experiment C — x16 models
-python scripts/train.py --config configs/deep_unfolding_x16.yaml
-python scripts/train.py --config configs/gan_x16.yaml
-python scripts/train.py --config configs/transformer_x16.yaml
+python scripts/train.py --config configs/deep_unfolding_x16.yaml --name run1
+python scripts/train.py --config configs/gan_x16.yaml            --name run1
+python scripts/train.py --config configs/transformer_x16.yaml    --name run1
 ```
 
 **Resume after interruption:**
 ```bash
-python scripts/train.py --config configs/gan_x8.yaml --resume checkpoints/gan_x8/latest.pth
+python scripts/train.py --config configs/gan_x8.yaml --name run1 --resume runs/gan/run1/latest.pth
 ```
 
-Checkpoints are saved to `checkpoints/<model_name>/` (`best.pth` and `latest.pth`).
-Training logs (CSV) are written to `logs/<model_name>/train_log.csv`.
+Each run folder `runs/<model>/<name>/` contains:
+- `best.pth` / `latest.pth` — model checkpoints
+- `train_log.csv` — per-iteration loss and validation metrics
+- `config.yaml` — copy of the config used
+- `loss_plot.png` — train/val loss + PSNR curve, generated at end of training
 
 ---
 
@@ -141,10 +145,11 @@ Training logs (CSV) are written to `logs/<model_name>/train_log.csv`.
 ```bash
 python scripts/evaluate.py \
     --config configs/gan_x8.yaml \
-    --checkpoint checkpoints/gan_x8/best.pth \
-    --condition baseline_x8 \
-    --output_dir results/gan_x8/baseline_x8
+    --checkpoint runs/gan/run1/best.pth \
+    --condition baseline_x8
 ```
+
+Outputs go to `results/<model>/<condition>/` automatically. Override the base with `--results_dir`.
 
 **`--condition` options:**
 
@@ -156,14 +161,9 @@ python scripts/evaluate.py \
 | `noise_50` | LR + Gaussian noise σ=50/255 (Experiment B) |
 | `x16` | x8 LR further downscaled ×2 → x16 (Experiment C) |
 
-**Optional flags:**
-```bash
---n_save 10           # number of LR|SR|HR strip images to save (default 10)
-```
-
 Writes:
 - `<output_dir>/results.csv` — per-image PSNR, SSIM, LPIPS
-- `<output_dir>/images/` — LR | SR | HR comparison strips
+- `<output_dir>/images/` — LR | SR | HR strip for all 100 validation images
 
 ---
 
@@ -180,7 +180,6 @@ python scripts/run_experiments.py \
 ```bash
 --methods deep_unfolding gan transformer   # subset of methods (default: all three)
 --conditions baseline_x8 noise_25 x16      # subset of conditions (default: all five)
---n_save 5                                  # SR strips to save per eval (default 5)
 ```
 
 Writes:

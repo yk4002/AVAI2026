@@ -3,17 +3,12 @@
 #
 # Generic training entry point for AVAI2026 SR experiments.
 # Supports all three models (deep_unfolding, gan, transformer) via YAML configs.
-#
-# Usage (run from the AVAI2026 project root):
-#   python scripts/train.py --config configs/gan_x8.yaml
-#   python scripts/train.py --config configs/deep_unfolding_x8.yaml --device cpu
-#
-# To resume a run, set  training.resume: "checkpoints/<model>/latest.pth"  in
-# the config (or pass --resume path/to/ckpt.pth on the command line).
-#
+
 from __future__ import annotations
 
 import argparse
+import csv
+import shutil
 import sys
 from pathlib import Path
 
@@ -425,14 +420,72 @@ def _train_gan(
 
 
 
+def _save_loss_plot(log_path: Path, out_path: Path, is_gan: bool) -> None:
+    """Read train_log.csv and save a loss + PSNR plot."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    rows = []
+    try:
+        with open(log_path) as f:
+            rows = list(csv.DictReader(f))
+    except FileNotFoundError:
+        return
+
+    def _series(key):
+        iters, vals = [], []
+        for r in rows:
+            if r.get(key, "") not in ("", "nan"):
+                iters.append(int(r["iter"]))
+                vals.append(float(r[key]))
+        return iters, vals
+
+    fig, ax1 = plt.subplots(figsize=(10, 5))
+    ax2 = ax1.twinx()
+
+    if is_gan:
+        gi, gv = _series("train/g_loss")
+        di, dv = _series("train/d_loss")
+        ax1.plot(gi, gv, label="G loss", color="tab:blue", alpha=0.7, linewidth=0.8)
+        ax1.plot(di, dv, label="D loss", color="tab:orange", alpha=0.7, linewidth=0.8)
+        ax1.set_ylabel("Loss")
+    else:
+        ti, tv = _series("train/loss")
+        vi, vv = _series("val/loss")
+        ax1.plot(ti, tv, label="Train loss", color="tab:blue", alpha=0.7, linewidth=0.8)
+        if vi:
+            ax1.plot(vi, vv, label="Val loss", color="tab:orange", linewidth=1.5)
+        ax1.set_ylabel("L1 Loss")
+
+    pi, pv = _series("val/psnr")
+    if pi:
+        ax2.plot(pi, pv, label="Val PSNR", color="tab:green", linewidth=2)
+        ax2.set_ylabel("PSNR (dB)", color="tab:green")
+        ax2.tick_params(axis="y", labelcolor="tab:green")
+
+    ax1.set_xlabel("Iteration")
+    lines1, labels1 = ax1.get_legend_handles_labels()
+    lines2, labels2 = ax2.get_legend_handles_labels()
+    ax1.legend(lines1 + lines2, labels1 + labels2, loc="upper left")
+    ax1.set_title(out_path.parent.name)
+    fig.tight_layout()
+    fig.savefig(out_path, dpi=120)
+    plt.close(fig)
+    print(f"  → loss plot saved to {out_path}")
+
+
 def _parse_args():
     """Parse command-line arguments for the training entry point.
 
     Returns:
-        Parsed :class:`argparse.Namespace` with ``config`` and ``resume`` fields.
+        Parsed :class:`argparse.Namespace` with ``config``, ``name``,
+        and ``resume`` fields.
     """
     p = argparse.ArgumentParser(description="Train an SR model for AVAI2026")
     p.add_argument("--config", required=True, help="Path to YAML config file")
+    p.add_argument("--name", default=None,
+                   help="Run name — all outputs go to runs/<name>/")
     p.add_argument("--resume", default=None,
                    help="Path to checkpoint to resume from")
     return p.parse_args()
@@ -446,6 +499,16 @@ def main():
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print(f"Using device: {device}")
 
+    # Named run: redirect all outputs to runs/<name>/
+    if args.name:
+        run_dir = ROOT / "runs" / cfg["model"]["name"] / args.name
+        run_dir.mkdir(parents=True, exist_ok=True)
+        cfg["output"]["checkpoints"] = str(run_dir)
+        cfg["output"]["logs"] = str(run_dir)
+        # Save a copy of the config so the run is self-documenting
+        shutil.copy(args.config, run_dir / "config.yaml")
+        print(f"Run directory: {run_dir}")
+
     # Override resume from CLI if provided
     if args.resume:
         cfg["training"]["resume"] = args.resume
@@ -453,7 +516,8 @@ def main():
     set_seed(int(cfg["training"].get("seed", 42))) #reproducability
 
     log_dir = Path(cfg["output"]["logs"])
-    if cfg["model"]["name"] == "gan":
+    is_gan = cfg["model"]["name"] == "gan"
+    if is_gan:
         _log_fields = ["train/g_loss", "train/d_loss", "train/g_lr", "val/loss", "val/psnr", "val/ssim"]
     else:
         _log_fields = ["train/loss", "train/lr", "val/loss", "val/psnr", "val/ssim"]
@@ -478,6 +542,11 @@ def main():
         _train_gan(model, train_loader, valid_loader, cfg, device, logger)
     else:
         _train_standard(model, train_loader, valid_loader, cfg, device, logger)
+
+    # Generate loss plot into the run directory
+    log_csv = Path(cfg["output"]["logs"]) / "train_log.csv"
+    plot_path = Path(cfg["output"]["logs"]) / "loss_plot.png"
+    _save_loss_plot(log_csv, plot_path, is_gan=is_gan)
 
 
 if __name__ == "__main__":
