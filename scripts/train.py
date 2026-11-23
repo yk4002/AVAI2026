@@ -164,7 +164,7 @@ def _train_standard(
         )
 
     amp_enabled = device.type == "cuda" and bool(tr_cfg.get("mixed_precision", True))
-    scaler = torch.amp.GradScaler(device_type="cuda", enabled=amp_enabled)
+    scaler = torch.cuda.amp.GradScaler(enabled=amp_enabled)
     criterion = nn.L1Loss() #used for both GAN and Transformer
     metrics = ReferenceMetrics(device=device, use_lpips=False)
 
@@ -209,7 +209,7 @@ def _train_standard(
 
         optimizer.zero_grad(set_to_none=True)
 
-        with torch.amp.autocast(device_type=device.type, enabled=amp_enabled):
+        with torch.cuda.amp.autocast(enabled=amp_enabled):
             sr = model(lr_imgs)
             loss = criterion(sr, hr_imgs)
 
@@ -302,7 +302,7 @@ def _train_gan(
     )
 
     amp_enabled = device.type == "cuda" and bool(tr_cfg.get("mixed_precision", True))
-    scaler = torch.amp.GradScaler(device_type="cuda", enabled=amp_enabled)
+    scaler = torch.cuda.amp.GradScaler(enabled=amp_enabled)
 
     pixel_criterion = nn.L1Loss()
     metrics = ReferenceMetrics(device=device, use_lpips=False)
@@ -358,7 +358,7 @@ def _train_gan(
             hr_imgs = batch[1].to(device, non_blocking=True)
 
             opt_g.zero_grad(set_to_none=True)
-            with torch.amp.autocast(device_type=device.type, enabled=amp_enabled):
+            with torch.cuda.amp.autocast(enabled=amp_enabled):
                 sr     = model.generator(lr_imgs)
                 g_loss = pixel_criterion(sr, hr_imgs)
             scaler.scale(g_loss).backward()
@@ -402,7 +402,7 @@ def _train_gan(
 
         # D step
         opt_d.zero_grad(set_to_none=True)
-        with torch.amp.autocast(device_type=device.type, enabled=amp_enabled):
+        with torch.cuda.amp.autocast(enabled=amp_enabled):
             with torch.no_grad():
                 sr_for_d = model.generator(lr_imgs)
             d_loss = model.discriminator_step(hr_imgs, sr_for_d)
@@ -411,7 +411,7 @@ def _train_gan(
 
         # G step (pixel + perceptual + adversarial)
         opt_g.zero_grad(set_to_none=True)
-        with torch.amp.autocast(device_type=device.type, enabled=amp_enabled):
+        with torch.cuda.amp.autocast(enabled=amp_enabled):
             sr     = model.generator(lr_imgs)
             g_loss = model.generator_step(sr, hr_imgs)
         scaler.scale(g_loss).backward()
