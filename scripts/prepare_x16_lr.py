@@ -48,7 +48,8 @@ def _process_split(x8_dir: Path, x16_dir: Path) -> None:
             print(f"  [WARN] Could not read: {p}")
             continue
         img_half = _bicubic_half(img)
-        cv2.imwrite(str(x16_dir / p.name), img_half)
+        new_name = p.stem.replace("x8", "x16") + ".png"
+        cv2.imwrite(str(x16_dir / new_name), img_half)
 
 
 def main():

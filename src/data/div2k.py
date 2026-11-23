@@ -46,7 +46,7 @@ def _lr_path(hr_path: Path, lr_root: Path, scale: int) -> Path:
     Returns:
         Expected path ``lr_root/{stem}x{scale}{ext}``.
     """
-    return lr_root / hr_path.name
+    return lr_root / f"{hr_path.stem}x{scale}{hr_path.suffix}"
 
 
 class DIV2KDataset(Dataset):
