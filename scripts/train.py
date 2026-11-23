@@ -152,6 +152,7 @@ def _train_standard(
     """Single-optimizer training loop for non-GAN models."""
     tr_cfg = cfg["training"]
     scale = int(cfg["dataset"]["scale"])
+    use_grad_clip = cfg["model"]["name"] == "transformer"
 
     #adam optimiser used
     optimizer = torch.optim.Adam(
@@ -218,6 +219,9 @@ def _train_standard(
             loss = criterion(sr, hr_imgs)
 
         scaler.scale(loss).backward()
+        if use_grad_clip:
+            scaler.unscale_(optimizer)
+            nn.utils.clip_grad_norm_(model.parameters(), 1.0)
         scaler.step(optimizer)
         scaler.update()
 
