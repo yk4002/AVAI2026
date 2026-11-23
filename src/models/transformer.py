@@ -244,6 +244,16 @@ class SRTransformer(nn.Module):
 
         self.conv_out = nn.Conv2d(dim, 3, 3, 1, 1)
 
+        def _init_weights(m):
+            if isinstance(m, nn.Linear):
+                nn.init.trunc_normal_(m.weight, std=0.02)
+                if m.bias is not None:
+                    nn.init.constant_(m.bias, 0)
+            elif isinstance(m, nn.LayerNorm):
+                nn.init.constant_(m.bias, 0)
+                nn.init.constant_(m.weight, 1.0)
+        self.apply(_init_weights)
+
     @classmethod
     def from_config(cls, cfg: dict) -> "SRTransformer":
         return cls(

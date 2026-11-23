@@ -13,7 +13,7 @@ training:
   batch_size: 2
   num_workers: 4
   total_iters: 100000
-  learning_rate: 0.0001
+  learning_rate: 0.00005
   lr_scheduler:
     type: "step"
     step: 50000
