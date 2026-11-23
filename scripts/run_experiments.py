@@ -134,7 +134,7 @@ def run_all(
                 scale = 16 if condition == "x16" else 8
                 cfg = {
                     "model": {"name": "bicubic", "scale": scale},
-                    "dataset": {"root": str(data_root), "scale": 8},
+                    "dataset": {"root": str(data_root), "scale": scale},
                 }
                 ckpt_path = None
             else:

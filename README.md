@@ -134,10 +134,7 @@ Each run folder `runs/<model>/<name>/` contains:
 ### 2. Evaluate a single model
 
 ```bash
-python scripts/evaluate.py \
-    --config configs/gan_x8.yaml \
-    --checkpoint runs/gan/run1/best.pth \
-    --condition baseline_x8
+python scripts/evaluate.py --config configs/deep_unfolding_x8.yaml --checkpoint runs/deep_unfolding/run1/best.pth --condition baseline_x8
 ```
 
 Outputs go to `results/<model>/<condition>/` automatically. Override the base with `--results_dir`.

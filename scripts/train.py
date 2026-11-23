@@ -232,8 +232,7 @@ def _train_standard(
         if current_iter % log_every == 0:
             avg_loss = running_loss / log_every
             running_loss = 0.0
-            logger.log(current_iter, {"train/loss": avg_loss,
-                                      "train/lr": optimizer.param_groups[0]["lr"]})
+            logger.log(current_iter, {"train/loss": avg_loss})
 
         #validating
         if current_iter % val_every == 0:
@@ -554,7 +553,7 @@ def main():
     if is_gan:
         _log_fields = ["train/g_loss", "train/d_loss", "train/g_lr", "val/loss", "val/psnr", "val/ssim"]
     else:
-        _log_fields = ["train/loss", "train/lr", "val/loss", "val/psnr", "val/ssim"]
+        _log_fields = ["train/loss", "val/loss", "val/psnr", "val/ssim"]
     logger = Logger(log_dir, fields=_log_fields)
     print(f"Training started — config: {args.config}")
 

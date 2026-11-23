@@ -15,6 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+import cv2
 import numpy as np
 import torch
 import yaml
@@ -24,7 +25,7 @@ from src.models import build_model
 from src.utils.checkpoint import load_checkpoint
 from src.utils.image import tensor_to_bgr, write_image_bgr
 from src.data.div2k import DIV2KDataset
-from src.data.degradation import add_gaussian_noise, downscale_x2
+from src.data.degradation import add_gaussian_noise
 from src.metrics.evaluate import ReferenceMetrics
 from torch.utils.data import DataLoader
 
@@ -80,13 +81,39 @@ def _apply_condition(
         return lr, 8
 
     if condition == "x16":
-        lr = downscale_x2(lr)
         return lr, 16
 
     raise ValueError(
         f"Unknown condition: '{condition}'. "
         f"Use baseline_x8, noise_<sigma> (e.g. noise_25), or x16."
     )
+
+
+# ---------------------------------------------------------------------------
+# Strip builder
+# ---------------------------------------------------------------------------
+
+def _make_strip(lr_bgr: np.ndarray, sr_bgr: np.ndarray, hr_bgr: np.ndarray) -> np.ndarray:
+    """Stack LR | SR | HR side-by-side with labels and a border."""
+    panels = [(lr_bgr, "LR"), (sr_bgr, "SR"), (hr_bgr, "HR")]
+    h = lr_bgr.shape[0]
+    bar_h = max(28, h // 15)
+    font = cv2.FONT_HERSHEY_SIMPLEX
+    font_scale = bar_h / 36.0
+    thickness = max(1, bar_h // 18)
+
+    labelled = []
+    for img, label in panels:
+        bar = np.full((bar_h, img.shape[1], 3), 40, dtype=np.uint8)
+        (tw, th), _ = cv2.getTextSize(label, font, font_scale, thickness)
+        tx = (img.shape[1] - tw) // 2
+        ty = (bar_h + th) // 2
+        cv2.putText(bar, label, (tx, ty), font, font_scale, (255, 255, 255), thickness, cv2.LINE_AA)
+        labelled.append(np.concatenate([bar, img], axis=0))
+
+    strip = np.concatenate(labelled, axis=1)
+    b = 4
+    return np.pad(strip, ((b, b), (b, b), (0, 0)), constant_values=200)
 
 
 # ---------------------------------------------------------------------------
@@ -136,10 +163,8 @@ def evaluate(
         print(f"Using {model_name} (no checkpoint needed)")
     model.eval()
 
-    # --- Dataset: always use official validation LR for the base scale ---
-    # For condition="x16": load x8 LR from X8/ so that _apply_condition's
-    # downscale_x2 produces the correct x16-effective input.  
-    dataset_scale = 8 if condition == "x16" else int(cfg["dataset"]["scale"])
+    # --- Dataset ---
+    dataset_scale = int(cfg["dataset"]["scale"])
     valid_ds = DIV2KDataset(
         root=Path(cfg["dataset"]["root"]),
         split="valid",
@@ -177,7 +202,7 @@ def evaluate(
             lr, size=hr.shape[-2:], mode="bicubic", antialias=True
         ).clamp(0.0, 1.0)
         lr_bgr = tensor_to_bgr(lr_up)
-        strip = np.concatenate([lr_bgr, sr_bgr, hr_bgr], axis=1)
+        strip = _make_strip(lr_bgr, sr_bgr, hr_bgr)
         write_image_bgr(strip, img_dir / f"{i:04d}_{model_name}_{condition}.png")
 
     # --- Write CSV ---
