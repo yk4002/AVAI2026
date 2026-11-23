@@ -82,10 +82,10 @@ After downloading DIV2K (see **Data setup** above), place it at:
 ```
 AVAI2026/
 └── data/
-    ├── DIV2K_train_HR/              0001.png … 0800.png
-    ├── DIV2K_train_LR_bicubic/X8/   0001x8.png … 0800x8.png
-    ├── DIV2K_valid_HR/              0801.png … 0900.png
-    └── DIV2K_valid_LR_bicubic/X8/  0801x8.png … 0900x8.png
+    ├── DIV2K_train_HR/       0001.png … 0800.png
+    ├── DIV2K_train_LR_x8/    0001x8.png … 0800x8.png
+    ├── DIV2K_valid_HR/       0801.png … 0900.png
+    └── DIV2K_valid_LR_x8/   0801x8.png … 0900x8.png
 ```
 
 ---

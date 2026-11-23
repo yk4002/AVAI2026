@@ -48,8 +48,7 @@ def _process_split(x8_dir: Path, x16_dir: Path) -> None:
             print(f"  [WARN] Could not read: {p}")
             continue
         img_half = _bicubic_half(img)
-        new_name = p.stem.replace("x8", "x16") + ".png"
-        cv2.imwrite(str(x16_dir / new_name), img_half)
+        cv2.imwrite(str(x16_dir / p.name), img_half)
 
 
 def main():
@@ -70,8 +69,8 @@ def main():
         sys.exit(1)
 
     for split in ("train", "valid"):
-        x8_dir = root / f"DIV2K_{split}_LR_bicubic" / "X8"
-        x16_dir = root / f"DIV2K_{split}_LR_bicubic" / "X16"
+        x8_dir  = root / f"DIV2K_{split}_LR_x8"
+        x16_dir = root / f"DIV2K_{split}_LR_x16"
         if not x8_dir.exists():
             print(f"[SKIP] {split}: x8 directory not found: {x8_dir}")
             continue

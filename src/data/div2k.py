@@ -40,13 +40,13 @@ def _lr_path(hr_path: Path, lr_root: Path, scale: int) -> Path:
 
     Args:
         hr_path: Path to the HR image (e.g. ``.../0001.png``).
-        lr_root: Root LR directory (e.g. ``DIV2K_train_LR_bicubic``).
+        lr_root: LR directory for this scale (e.g. ``DIV2K_train_LR_x8``).
         scale:   Upscaling factor (8 or 16).
 
     Returns:
-        Expected path under ``lr_root/X{scale}/{stem}x{scale}{ext}``.
+        Expected path ``lr_root/{stem}x{scale}{ext}``.
     """
-    return lr_root / f"X{scale}" / f"{hr_path.stem}x{scale}{hr_path.suffix}"
+    return lr_root / hr_path.name
 
 
 class DIV2KDataset(Dataset):
@@ -81,9 +81,8 @@ class DIV2KDataset(Dataset):
         hr_subdir = "DIV2K_train_HR" if split == "train" else "DIV2K_valid_HR"
         self.hr_paths = _collect_images(self.root / hr_subdir)
 
-        lr_root = self.root / (
-            "DIV2K_train_LR_bicubic" if split == "train" else "DIV2K_valid_LR_bicubic"
-        )
+        lr_subdir = f"DIV2K_{'train' if split == 'train' else 'valid'}_LR_x{scale}"
+        lr_root = self.root / lr_subdir
         self.lr_paths = [_lr_path(p, lr_root, scale) for p in self.hr_paths]
         missing = [p for p in self.lr_paths if not p.exists()]
         if missing:
