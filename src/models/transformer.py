@@ -1,10 +1,9 @@
 # src/models/transformer.py
 #
-# Transformer-based SR model using local window self-attention.
-# Architecture (simplified SwinIR — no shifted windows or RSTB) # is this needed?
+# SwinIR-based SR model with RSTB and shifted-window self-attention.
+# REF: Liang et al., "SwinIR: Image Restoration Using Swin Transformer", ICCV 2021.
 
 from __future__ import annotations
-from typing import List
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
@@ -30,6 +29,24 @@ def _window_reverse(windows: torch.Tensor, ws: int, H: int, W: int) -> torch.Ten
     return x.permute(0, 1, 3, 2, 4, 5).contiguous().view(B, H, W, -1)
 
 
+def _compute_attn_mask(H: int, W: int, ws: int, shift: int, device: torch.device) -> torch.Tensor:
+    """SW-MSA attention mask: prevents cross-region attention after cyclic shift.
+
+    Returns [nW, ws*ws, ws*ws] additive mask (-100 for blocked pairs, 0 otherwise).
+    """
+    img_mask = torch.zeros(1, H, W, 1, device=device)
+    h_slices = (slice(0, -ws), slice(-ws, -shift), slice(-shift, None))
+    w_slices = (slice(0, -ws), slice(-ws, -shift), slice(-shift, None))
+    cnt = 0
+    for hs in h_slices:
+        for ws2 in w_slices:
+            img_mask[:, hs, ws2, :] = cnt
+            cnt += 1
+    mask_wins = _window_partition(img_mask, ws).view(-1, ws * ws)
+    mask = mask_wins.unsqueeze(1) - mask_wins.unsqueeze(2)
+    return mask.masked_fill(mask != 0, -100.0).masked_fill(mask == 0, 0.0)
+
+
 # ---------------------------------------------------------------------------
 # Window attention
 # ---------------------------------------------------------------------------
@@ -37,9 +54,7 @@ def _window_reverse(windows: torch.Tensor, ws: int, H: int, W: int) -> torch.Ten
 class _WindowAttention(nn.Module):
     """Multi-head self-attention within non-overlapping local windows.
 
-    Each spatial window of size ws×ws is treated independently.
-    Relative position bias is added to the attention logits.
-
+    Accepts an optional SW-MSA attention mask.
     REF: Liu et al., "Swin Transformer", ICCV 2021.
     """
 
@@ -53,11 +68,9 @@ class _WindowAttention(nn.Module):
         self.qkv = nn.Linear(dim, dim * 3)
         self.proj = nn.Linear(dim, dim)
 
-        # Learnable relative position bias table
         self.rel_bias = nn.Parameter(torch.zeros((2 * ws - 1) ** 2, n_heads))
         nn.init.trunc_normal_(self.rel_bias, std=0.02)
 
-        # Pre-compute relative position index
         coords = torch.stack(
             torch.meshgrid(torch.arange(ws), torch.arange(ws), indexing="ij")
         )
@@ -69,8 +82,8 @@ class _WindowAttention(nn.Module):
         rel[:, :, 0] *= 2 * ws - 1
         self.register_buffer("rel_idx", rel.sum(-1))
 
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        """x: [B*nW, ws², dim] → [B*nW, ws², dim]"""
+    def forward(self, x: torch.Tensor, mask: torch.Tensor = None) -> torch.Tensor:
+        """x: [B*nW, ws², dim]; mask: [nW, ws², ws²] or None."""
         B_, N, C = x.shape
         qkv = (
             self.qkv(x)
@@ -80,84 +93,123 @@ class _WindowAttention(nn.Module):
         q, k, v = qkv.unbind(0)
         attn = (q * self.scale) @ k.transpose(-2, -1)
         bias = self.rel_bias[self.rel_idx.view(-1)].view(N, N, -1).permute(2, 0, 1)
-        attn = (attn + bias.unsqueeze(0)).softmax(dim=-1)
-        x = (attn @ v).transpose(1, 2).reshape(B_, N, C)
-        return self.proj(x)
+        attn = attn + bias.unsqueeze(0)
+
+        if mask is not None:
+            nW = mask.shape[0]
+            attn = attn.view(B_ // nW, nW, self.n_heads, N, N) + mask.unsqueeze(1).unsqueeze(0)
+            attn = attn.view(-1, self.n_heads, N, N)
+
+        attn = attn.softmax(dim=-1)
+        return self.proj((attn @ v).transpose(1, 2).reshape(B_, N, C))
 
 
 # ---------------------------------------------------------------------------
-# Transformer block
+# Swin Transformer Layer (W-MSA or SW-MSA)
 # ---------------------------------------------------------------------------
 
 class TransformerBlock(nn.Module):
-    """Pre-norm transformer block with window attention and FFN.
-
-    Structure:
-        x → LN → WindowAttention → + x  →  LN → FFN → + x
-    """
+    """Pre-norm transformer block with window (or shifted-window) attention and FFN."""
 
     def __init__(
         self,
         dim: int,
         n_heads: int,
         window_size: int = 8,
+        shift_size: int = 0,
         mlp_ratio: float = 2.0,
     ) -> None:
-        """
-        Args:
-            dim:         Token / feature channel dimension.
-            n_heads:     Number of attention heads (must divide ``dim`` evenly).
-            window_size: Local attention window side length in pixels.
-            mlp_ratio:   FFN hidden dimension = ``dim * mlp_ratio``.
-        """
         super().__init__()
         self.ws = window_size
-
+        self.shift_size = shift_size
         self.norm1 = nn.LayerNorm(dim)
-        self.attn  = _WindowAttention(dim, window_size, n_heads)
+        self.attn = _WindowAttention(dim, window_size, n_heads)
         self.norm2 = nn.LayerNorm(dim)
-        self.ffn   = nn.Sequential(
+        self.ffn = nn.Sequential(
             nn.Linear(dim, int(dim * mlp_ratio)),
             nn.GELU(),
             nn.Linear(int(dim * mlp_ratio), dim),
         )
 
     def forward(self, x: torch.Tensor, H: int, W: int) -> torch.Tensor:
-        """
-        Args:
-            x: [B, H*W, dim] token sequence.
-            H, W: spatial dimensions of the feature map.
-
-        Returns:
-            [B, H*W, dim]
-        """
         B, N, C = x.shape
-
         shortcut = x
-        x = self.norm1(x)
-        x = x.view(B, H, W, C)
-        x = _window_partition(x, self.ws)
-        x = x.view(-1, self.ws ** 2, C)
-        x = self.attn(x)
-        x = x.view(-1, self.ws, self.ws, C)
-        x = _window_reverse(x, self.ws, H, W)
+        x = self.norm1(x).view(B, H, W, C)
+
+        # Suppress shift when the feature map is only one window in either dim
+        shift = self.shift_size if (H > self.ws and W > self.ws) else 0
+
+        if shift > 0:
+            x = torch.roll(x, shifts=(-shift, -shift), dims=(1, 2))
+            mask = _compute_attn_mask(H, W, self.ws, shift, x.device)
+        else:
+            mask = None
+
+        x = _window_partition(x, self.ws).view(-1, self.ws ** 2, C)
+        x = self.attn(x, mask=mask)
+        x = _window_reverse(x.view(-1, self.ws, self.ws, C), self.ws, H, W)
+
+        if shift > 0:
+            x = torch.roll(x, shifts=(shift, shift), dims=(1, 2))
+
         x = x.view(B, N, C) + shortcut
-
-        x = x + self.ffn(self.norm2(x))
-        return x
+        return x + self.ffn(self.norm2(x))
 
 
 # ---------------------------------------------------------------------------
-#Full Transformer arch in a class
+# Residual Swin Transformer Block (RSTB)
 # ---------------------------------------------------------------------------
+
+class RSTB(nn.Module):
+    """RSTB: depth STLs (alternating W-MSA / SW-MSA) + Conv2d + residual connection.
+
+    REF: Liang et al., SwinIR, Figure 2.
+    """
+
+    def __init__(
+        self,
+        dim: int,
+        depth: int,
+        n_heads: int,
+        window_size: int,
+        mlp_ratio: float,
+    ) -> None:
+        super().__init__()
+        self.blocks = nn.ModuleList([
+            TransformerBlock(
+                dim=dim,
+                n_heads=n_heads,
+                window_size=window_size,
+                shift_size=0 if i % 2 == 0 else window_size // 2,
+                mlp_ratio=mlp_ratio,
+            )
+            for i in range(depth)
+        ])
+        self.conv = nn.Conv2d(dim, dim, 3, 1, 1)
+
+    def forward(self, x: torch.Tensor, H: int, W: int) -> torch.Tensor:
+        """x: [B, H*W, dim] → [B, H*W, dim]"""
+        shortcut = x
+        for block in self.blocks:
+            x = block(x, H, W)
+        B = x.shape[0]
+        x = self.conv(x.transpose(1, 2).view(B, -1, H, W)).flatten(2).transpose(1, 2)
+        return x + shortcut
+
+
+# ---------------------------------------------------------------------------
+# Full model
+# ---------------------------------------------------------------------------
+
 class SRTransformer(nn.Module):
-    """Transformer-based SR model.
+    """SwinIR-based SR model with RSTB and shifted-window attention.
 
     Args:
         dim:         Feature channels (token dimension).
-        n_blocks:    Number of transformer blocks.
+        n_blocks:    Number of RSTBs.
+        depth:       Swin Transformer Layers per RSTB (alternates W-MSA / SW-MSA).
         n_heads:     Attention heads per block.
-        window_size: Local attention window size (H and W must be multiples).
+        window_size: Local attention window side length in pixels.
         mlp_ratio:   FFN hidden dim = dim * mlp_ratio.
         scale:       Upscaling factor (8 or 16).
     """
@@ -166,6 +218,7 @@ class SRTransformer(nn.Module):
         self,
         dim: int = 60,
         n_blocks: int = 6,
+        depth: int = 2,
         n_heads: int = 4,
         window_size: int = 8,
         mlp_ratio: float = 2.0,
@@ -177,34 +230,26 @@ class SRTransformer(nn.Module):
         self._n_ups = {8: 3, 16: 4}[scale]
 
         self.patch_embed = nn.Conv2d(3, dim, 3, 1, 1)
-        self.blocks = nn.ModuleList([
-            TransformerBlock(dim, n_heads, window_size, mlp_ratio)
+        self.rstbs = nn.ModuleList([
+            RSTB(dim=dim, depth=depth, n_heads=n_heads, window_size=window_size, mlp_ratio=mlp_ratio)
             for _ in range(n_blocks)
         ])
+        self.norm = nn.LayerNorm(dim)
         self.conv_after = nn.Conv2d(dim, dim, 3, 1, 1)
 
         ups = []
         for _ in range(self._n_ups):
-            ups += [nn.Conv2d(dim, dim * 4, 3, 1, 1), nn.PixelShuffle(2), nn.ReLU(inplace=True)]
+            ups += [nn.Conv2d(dim, dim * 4, 3, 1, 1), nn.PixelShuffle(2)]
         self.upsample = nn.Sequential(*ups)
 
         self.conv_out = nn.Conv2d(dim, 3, 3, 1, 1)
 
     @classmethod
     def from_config(cls, cfg: dict) -> "SRTransformer":
-        """Instantiate from the ``model:`` section of a YAML config.
-
-        Args:
-            cfg: Dict with optional keys ``dim``, ``n_blocks``, ``n_heads``,
-                 ``window_size``, ``mlp_ratio``, ``scale``.
-                 Missing keys fall back to constructor defaults.
-
-        Returns:
-            A new :class:`SRTransformer` instance.
-        """
         return cls(
             dim=cfg.get("dim", 60),
             n_blocks=cfg.get("n_blocks", 6),
+            depth=cfg.get("depth", 2),
             n_heads=cfg.get("n_heads", 4),
             window_size=cfg.get("window_size", 8),
             mlp_ratio=cfg.get("mlp_ratio", 2.0),
@@ -212,33 +257,22 @@ class SRTransformer(nn.Module):
         )
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        """Map LR → SR.
-
-        Args:
-            x: [B, 3, H, W] float32 in [0, 1].
-               H and W must be multiples of window_size (padding handled by infer()).
-
-        Returns:
-            [B, 3, H*scale, W*scale] approximately in [0, 1].
-        """
         B, C, H, W = x.shape
 
         x_up = F.interpolate(x, scale_factor=self._scale, mode="bicubic", align_corners=False)
 
         feat_embed = self.patch_embed(x)
-        feat_seq = feat_embed.flatten(2).transpose(1, 2)
-        for block in self.blocks:
-            feat_seq = block(feat_seq, H, W)
-        feat = feat_seq.transpose(1, 2).view(B, -1, H, W)
-
+        feat = feat_embed.flatten(2).transpose(1, 2)
+        for rstb in self.rstbs:
+            feat = rstb(feat, H, W)
+        feat = self.norm(feat).transpose(1, 2).view(B, -1, H, W)
         feat = self.conv_after(feat) + feat_embed
-        feat = self.upsample(feat)
 
+        feat = self.upsample(feat)
         return self.conv_out(feat) + x_up
 
     @torch.no_grad()
     def infer(self, lr: torch.Tensor, scale: int) -> torch.Tensor:
-        """Pads to window_size multiple before inference, then crops back."""
         lr_p, pad = pad_to_multiple(lr, self.window_size)
         sr_p = self.forward(lr_p)
         return crop_back(sr_p, tuple(p * scale for p in pad)).clamp(0.0, 1.0)

@@ -29,6 +29,7 @@ model:
   scale: 16
   dim: 60
   n_blocks: 6
+  depth: 2          # Swin Transformer Layers per RSTB (alternates W-MSA / SW-MSA)
   n_heads: 4
   window_size: 8
   mlp_ratio: 2.0

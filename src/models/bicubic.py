@@ -5,7 +5,7 @@ import torch.nn.functional as F
 
 
 class BicubicBaseline(nn.Module):
-    """Bicubic upsampling baseline — no learned parameters."""
+    """Bicubic upsampling baseline"""
 
     def __init__(self, scale: int = 8) -> None:
         super().__init__()
