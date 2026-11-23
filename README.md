@@ -82,11 +82,10 @@ After downloading DIV2K (see **Data setup** above), place it at:
 ```
 AVAI2026/
 └── data/
-    └── DIV2K/
-        ├── DIV2K_train_HR/              0001.png … 0800.png
-        ├── DIV2K_train_LR_bicubic/X8/   0001x8.png … 0800x8.png
-        ├── DIV2K_valid_HR/              0801.png … 0900.png
-        └── DIV2K_valid_LR_bicubic/X8/  0801x8.png … 0900x8.png
+    ├── DIV2K_train_HR/              0001.png … 0800.png
+    ├── DIV2K_train_LR_bicubic/X8/   0001x8.png … 0800x8.png
+    ├── DIV2K_valid_HR/              0801.png … 0900.png
+    └── DIV2K_valid_LR_bicubic/X8/  0801x8.png … 0900x8.png
 ```
 
 ---
@@ -96,7 +95,7 @@ AVAI2026/
 ### 0. Prepare x16 LR images (once, before any x16 training)
 
 ```bash
-python scripts/prepare_x16_lr.py --data_root data/DIV2K
+python scripts/prepare_x16_lr.py --data_root data
 ```
 
 Writes `DIV2K_train_LR_bicubic/X16/` and `DIV2K_valid_LR_bicubic/X16/` from the x8 images.
@@ -165,7 +164,7 @@ Writes:
 python scripts/run_experiments.py \
     --results_dir results/ \
     --checkpoints_dir checkpoints/ \
-    --data_root data/DIV2K
+    --data_root data
 ```
 
 **Optional flags:**

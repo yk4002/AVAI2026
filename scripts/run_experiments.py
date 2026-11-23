@@ -236,8 +236,8 @@ def _parse_args():
                    help="Root directory for all outputs")
     p.add_argument("--checkpoints_dir", default="checkpoints",
                    help="Root directory containing per-model checkpoint subdirs")
-    p.add_argument("--data_root", default="data/DIV2K",
-                   help="Path to data/DIV2K directory")
+    p.add_argument("--data_root", default="data",
+                   help="Path to directory containing DIV2K_train_HR/, DIV2K_valid_HR/, etc.")
     p.add_argument("--methods", nargs="+", default=ALL_METHODS,
                    choices=ALL_METHODS, help="Which methods to evaluate")
     p.add_argument("--conditions", nargs="+", default=ALL_CONDITIONS,

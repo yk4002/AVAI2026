@@ -2,7 +2,7 @@
 # Train from scratch; same architecture, scale=16 injected automatically.
 
 dataset:
-  root: "data/DIV2K"
+  root: "data"
   scale: 16
   patch_size: 256   # HR patch; LR = 256/16 = 16 pixels (same LR size as x8)
   patches_per_epoch: 4000

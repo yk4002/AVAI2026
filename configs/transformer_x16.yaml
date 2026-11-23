@@ -2,7 +2,7 @@
 # PREREQUISITE: run  python scripts/prepare_x16_lr.py  once to create X16/ LR images.
 
 dataset:
-  root: "data/DIV2K"
+  root: "data"
   scale: 16
   patch_size: 256
   patches_per_epoch: 4000

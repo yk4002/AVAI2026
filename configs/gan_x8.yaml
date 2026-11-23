@@ -1,5 +1,5 @@
 dataset:
-  root: "data/DIV2K"
+  root: "data"
   scale: 8
   patch_size: 128   # HR patch; LR = 128/8 = 16 pixels
   patches_per_epoch: 4000

@@ -2,17 +2,7 @@
 # scripts/prepare_x16_lr.py
 #
 # Pre-generate x16 LR images from the official DIV2K x8 LR bicubic images.
-# Run this ONCE before training at x16
-#
-# Usage (from project root):
-#   python scripts/prepare_x16_lr.py --data_root data/DIV2K
-#
-# Output:
-#   data/DIV2K/DIV2K_train_LR_bicubic/X16/   (800 images, {stem}x16.png)
-#   data/DIV2K/DIV2K_valid_LR_bicubic/X16/   (100 images, {stem}x16.png)
-#
-# Convention: bicubic downscale ×0.5 with antialias=True.
-# This matches the src/data/degradation.py:downscale_x2 convention.
+
 #
 from __future__ import annotations
 
@@ -67,8 +57,8 @@ def main():
     p = argparse.ArgumentParser(
         description="Prepare DIV2K x16 LR images for Experiment C (GAN / Transformer)"
     )
-    p.add_argument("--data_root", default="data/DIV2K",
-                   help="Path to data/DIV2K directory (default: data/DIV2K)")
+    p.add_argument("--data_root", default="data",
+                   help="Path to directory containing DIV2K_train_LR_bicubic/ etc. (default: data)")
     args = p.parse_args()
 
     root = Path(args.data_root)

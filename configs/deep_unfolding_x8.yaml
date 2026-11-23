@@ -1,5 +1,5 @@
 dataset:
-  root: "data/DIV2K"
+  root: "data"
   scale: 8
   patch_size: 128
   patches_per_epoch: 4000
