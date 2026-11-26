@@ -7,22 +7,6 @@ dataset:
   patch_size: 256
   patches_per_epoch: 4000
 
-training:
-  device: "cuda"
-  seed: 42
-  batch_size: 2
-  num_workers: 4
-  total_iters: 100000
-  learning_rate: 0.0001
-  lr_scheduler:
-    type: "step"
-    step: 50000
-    gamma: 0.5
-  log_every: 100
-  val_every: 5000
-  save_every: 10000
-  resume: null
-  mixed_precision: false
 
 model:
   name: "transformer"
@@ -33,6 +17,26 @@ model:
   n_heads: 4
   window_size: 8
   mlp_ratio: 2.0
+
+  
+training:
+  device: "cuda"
+  seed: 42
+  batch_size: 2
+  num_workers: 4
+  total_iters: 100000
+  learning_rate: 0.0002   # aligned with transformer_x8 for a consistent comparison
+  lr_scheduler:
+    type: "step"
+    step: 50000
+    gamma: 0.5
+  log_every: 100
+  val_every: 5000
+  save_every: 10000
+  resume: null
+  mixed_precision: false
+
+
 
 output:
   checkpoints: "checkpoints/transformer_x16"

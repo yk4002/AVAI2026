@@ -37,8 +37,8 @@ Use an anaconda environment
 
 ```bash
 cd AVAI2026
-module load anaconda   # or: module load miniconda /python
-conda create -n avai2026 python=3.10 -y
+module load anaconda  
+conda create -n avai2026 python=3.10 -y #only required once
 conda activate avai2026
 pip install -r requirements.txt
 ```
@@ -134,7 +134,7 @@ Each run folder `runs/<model>/<name>/` contains:
 ### 2. Evaluate a single model
 
 ```bash
-python scripts/evaluate.py --config configs/deep_unfolding_x8.yaml --checkpoint runs/deep_unfolding/run1/best.pth --condition baseline_x8
+python scripts/evaluate.py --config configs/deep_unfolding_x8.yaml --checkpoint runs/deep_unfolding/run1/best.pth --condition x8
 ```
 
 Outputs go to `results/<model>/<condition>/` automatically. Override the base with `--results_dir`.
@@ -143,7 +143,7 @@ Outputs go to `results/<model>/<condition>/` automatically. Override the base wi
 
 | Value | Description |
 |---|---|
-| `baseline_x8` | Clean LR bicubic ×8 (Experiment A) |
+| `x8` | Clean LR bicubic ×8 (Experiment A) |
 | `noise_10` | LR + Gaussian noise σ=10/255 (Experiment B) |
 | `noise_25` | LR + Gaussian noise σ=25/255 (Experiment B) |
 | `noise_50` | LR + Gaussian noise σ=50/255 (Experiment B) |
@@ -164,7 +164,7 @@ python scripts/run_experiments.py --results_dir results/ --checkpoints_dir check
 **Optional flags:**
 ```bash
 --methods deep_unfolding gan transformer   # subset of methods (default: all three)
---conditions baseline_x8 noise_25 x16      # subset of conditions (default: all five)
+--conditions x8 noise_25 x16      # subset of conditions (default: all five)
 ```
 
 Writes:

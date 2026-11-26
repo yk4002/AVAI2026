@@ -16,7 +16,8 @@ def build_model(name: str, model_cfg: dict):
     """Instantiate a model by name from the ``model`` section of a config.
 
     Args:
-        name:      One of ``"deep_unfolding"``, ``"gan"``, ``"transformer"``.
+        name:      One of ``"deep_unfolding"``, ``"gan"``, ``"transformer"``,
+                   or ``"bicubic"``.
         model_cfg: The ``model:`` dict from the YAML config.
 
     Returns:

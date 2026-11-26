@@ -146,7 +146,10 @@ class SRGenerator(nn.Module):
         feat1 = self.conv1(x)
         feat = self.conv2(self.body(feat1)) + feat1
         feat = self.upsample(feat)
-        return self.conv3(feat)
+        # Bound the output to [0, 1] (SRGAN uses (tanh+1)/2). This keeps fake
+        # images in the same range as real HR, so the discriminator cannot
+        # separate them by pixel range alone — a stronger adversarial signal.
+        return (torch.tanh(self.conv3(feat)) + 1.0) / 2.0
 
     @torch.no_grad()
     def infer(self, lr: torch.Tensor) -> torch.Tensor:

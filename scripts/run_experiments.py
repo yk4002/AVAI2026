@@ -28,7 +28,7 @@ from scripts.evaluate import evaluate
 ALL_METHODS = ["bicubic", "deep_unfolding", "gan", "transformer"]
 
 ALL_CONDITIONS = [
-    "baseline_x8",   # Experiment A
+    "x8",   # Experiment A
     "noise_10",       # Experiment B — low noise
     "noise_25",       # Experiment B — medium noise
     "noise_50",       # Experiment B — high noise
@@ -56,26 +56,41 @@ def _select_device() -> torch.device:
 
 
 def _find_checkpoint(checkpoints_dir: Path, method: str, condition: str) -> Path:
-    """Locate the best checkpoint for a given method and condition.
+    """Locate the checkpoint to evaluate for a given method and condition.
 
     Convention:
-        x8 conditions → checkpoints/<method>_x8/best.pth
-        x16 condition → checkpoints/<method>_x16/best.pth
+        x8 conditions → checkpoints/<method>_x8/
+        x16 condition → checkpoints/<method>_x16/
+
+    Checkpoint choice:
+        PSNR-oriented methods (deep_unfolding, transformer) → best.pth
+            (selected by validation PSNR; peak PSNR is the model we want).
+        GAN → latest.pth
+            best.pth is selected by PSNR, which peaks at the END of the phase-1
+            pixel pre-training, BEFORE adversarial fine-tuning. Using it would
+            discard all the adversarial training and report the pre-trained
+            SRResNet instead of the GAN. The final adversarial generator is
+            latest.pth.
     """
-    scale_suffix = "x16" if condition == "x16" else "x8"
-    ckpt = checkpoints_dir / f"{method}_{scale_suffix}" / "best.pth"
-    if not ckpt.exists():
-        # Fallback to latest.pth
-        ckpt_latest = ckpt.parent / "latest.pth"
-        if ckpt_latest.exists():
-            print(f"  [WARN] best.pth not found; using latest.pth for {method}/{scale_suffix}")
-            return ckpt_latest
-        raise FileNotFoundError(
-            f"No checkpoint found for {method}/{scale_suffix}.\n"
-            f"Expected: {ckpt}\n"
-            f"Train the model first:  python scripts/train.py --config {METHOD_CONFIGS[method]}"
-        )
-    return ckpt
+    scale = "x16" if condition == "x16" else "x8"
+    ckpt_dir = checkpoints_dir / f"{method}_{scale}"
+
+    if method == "gan":
+        preferred, fallback = ckpt_dir / "latest.pth", ckpt_dir / "best.pth"
+    else:
+        preferred, fallback = ckpt_dir / "best.pth", ckpt_dir / "latest.pth"
+
+    if preferred.exists():
+        return preferred
+    if fallback.exists():
+        print(f"  [WARN] {preferred.name} not found; using {fallback.name} "
+              f"for {method}/{scale}")
+        return fallback
+    raise FileNotFoundError(
+        f"No checkpoint found for {method}/{scale}.\n"
+        f"Expected: {preferred}\n"
+        f"Train the model:  python scripts/train.py --config {METHOD_CONFIGS[method]}"
+    )
 
 
 def _write_summary_csv(rows: list, path: Path) -> None:
@@ -185,14 +200,6 @@ def run_all(
                     **means,
                 })
 
-            except NotImplementedError as e:
-                # A TODO(me) is unfinished — report clearly and continue
-                print(f"\n  [FAIL] NotImplementedError: {e}")
-                summary_rows.append({
-                    "method": method, "condition": condition,
-                    "status": "FAIL_TODO", "error": str(e),
-                    "mean_psnr": "", "mean_ssim": "", "mean_lpips": "",
-                })
 
             except Exception as e:
                 print(f"\n  [ERROR] Unexpected error for {method}/{condition}:")

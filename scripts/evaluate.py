@@ -2,8 +2,9 @@
 # scripts/evaluate.py
 #
 # Evaluation script: given a model checkpoint and a test condition,
-# runs inference on the DIV2K validation set and writes per-image and
-# mean metrics to a CSV file, plus saves example SR images.
+# runs inference on the held-out test set (the DIV2K validation images, which
+# are never used for model selection) and writes per-image and mean metrics to
+# a CSV file, plus saves example SR images.
 
 from __future__ import annotations
 
@@ -70,7 +71,7 @@ def _apply_condition(
     Returns:
         (lr_modified, actual_scale)  where actual_scale = 16 for x16, else 8.
     """
-    if condition == "baseline_x8":
+    if condition == "x8":
         return lr, 8
 
     if condition.startswith("noise_"):
@@ -85,7 +86,7 @@ def _apply_condition(
 
     raise ValueError(
         f"Unknown condition: '{condition}'. "
-        f"Use baseline_x8, noise_<sigma> (e.g. noise_25), or x16."
+        f"Use x8, noise_<sigma> (e.g. noise_25), or x16."
     )
 
 
@@ -127,7 +128,9 @@ def evaluate(
     output_dir: "Path | str",
     device: torch.device,
 ) -> Path:
-    """Evaluate one model under one condition on the full DIV2K validation set.
+    """Evaluate one model under one condition on the held-out test set.
+
+    The test set is the DIV2K validation split (never used for model selection).
 
     Args:
         cfg:             Config dict (from YAML).
@@ -135,7 +138,6 @@ def evaluate(
         condition:       Test condition string (see module docstring).
         output_dir:      Directory to save results CSV and SR images.
         device:          Torch device.
-        n_save:          Number of example SR images to save (evenly spaced).
 
     Returns:
         Path to the results CSV file.
@@ -165,9 +167,11 @@ def evaluate(
 
     # --- Dataset ---
     dataset_scale = int(cfg["dataset"]["scale"])
+    # Final metrics are reported on the held-out TEST split (DIV2K valid images),
+    # which is never used for checkpoint selection or tuning.
     valid_ds = DIV2KDataset(
         root=Path(cfg["dataset"]["root"]),
-        split="valid",
+        split="test",
         scale=dataset_scale,
     )
     valid_loader = DataLoader(valid_ds, batch_size=1, shuffle=False, num_workers=0)
@@ -232,14 +236,14 @@ def _parse_args():
 
     Returns:
         Parsed :class:`argparse.Namespace` with ``config``, ``checkpoint``,
-        ``condition``, ``output_dir``, ``device``, and ``n_save`` fields.
+        ``condition``, and ``results_dir`` fields.
     """
     p = argparse.ArgumentParser(description="Evaluate an SR model on DIV2K validation")
     p.add_argument("--config", required=True)
     p.add_argument("--checkpoint", default=None,
                    help="Path to model checkpoint (.pth). Omit for bicubic baseline.")
     p.add_argument("--condition", required=True,
-                   help="baseline_x8 | noise_10 | noise_25 | noise_50 | x16")
+                   help="x8 | noise_10 | noise_25 | noise_50 | x16")
     p.add_argument("--results_dir", default="results",
                    help="Base output directory; outputs go to <results_dir>/<model>/<condition>/ (default: results)")
     return p.parse_args()

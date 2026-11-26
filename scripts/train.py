@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import argparse
 import csv
-import shutil
 import sys
 from pathlib import Path
 
@@ -39,7 +38,7 @@ def _load_yaml(path: str) -> dict:
     """Load config file and return it as a plain dict.
 
     Args:
-        path: Path to the YAML  file.
+        path: Path to the YAML file.
 
     Returns:
         Parsed config as a nested dict.
@@ -54,17 +53,27 @@ def _build_loaders(cfg: dict):
     root = Path(ds_cfg["root"])
     scale = int(ds_cfg["scale"])
 
+    val_count = int(ds_cfg.get("val_count", 25))
+    val_seed = int(ds_cfg.get("val_seed", 42))
+
     train_ds = DIV2KDataset(
         root=root,
         split="train",
         scale=scale,
         patch_size=int(ds_cfg.get("patch_size", 128)),
         patches_per_epoch=int(ds_cfg.get("patches_per_epoch", 4000)),
+        val_count=val_count,
+        val_seed=val_seed,
     )
+    # Validation = fixed subset held out from the DIV2K *train* images.
+    # Used only for checkpoint selection; the DIV2K valid set stays untouched
+    # as the test set (see scripts/evaluate.py).
     valid_ds = DIV2KDataset(
         root=root,
-        split="valid",
+        split="val",
         scale=scale,
+        val_count=val_count,
+        val_seed=val_seed,
     )
 
     tr_cfg = cfg["training"]
@@ -82,6 +91,8 @@ def _build_loaders(cfg: dict):
         valid_ds, batch_size=1, shuffle=False, num_workers=0
     )
     return train_loader, valid_loader
+
+
 
 
 #validation function
@@ -118,7 +129,7 @@ def _validate(
 
     model.train() #set back to training mode
 
-    #caclulate the mean
+    #calculate the mean
     out = {
         "val/psnr": total_psnr / max(n, 1),
         "val/ssim": total_ssim / max(n, 1),
@@ -175,7 +186,7 @@ def _train_standard(
 
     ckpt_dir = Path(cfg["output"]["checkpoints"])
 
-    #load sval, log and save info from the config
+    #load val, log and save info from the config
     total_iters = int(tr_cfg["total_iters"])
     log_every = int(tr_cfg.get("log_every", 100))
     val_every = int(tr_cfg.get("val_every", 5000))
@@ -282,8 +293,11 @@ def _train_standard(
     print(f"\nTraining complete at iter {current_iter} | best PSNR {best_psnr:.3f} dB")
 
 
+
+
+
 # ---------------------------------------------------------------------------
-# Training function for GAN model specifically including dicriminator-generator training
+# Training function for GAN model specifically including discriminator-generator training
 # ---------------------------------------------------------------------------
 
 def _train_gan(
@@ -305,6 +319,16 @@ def _train_gan(
     opt_d = torch.optim.Adam(
         model.discriminator.parameters(), lr=float(tr_cfg["d_learning_rate"])
     )
+
+    # Optional LR decay (opt-in): if no lr_scheduler in config, behaviour is
+    # unchanged. Both G and D share the same schedule, stepped once per iter.
+    sched_g = sched_d = None
+    sched_cfg = tr_cfg.get("lr_scheduler")
+    if sched_cfg and sched_cfg.get("type") == "step":
+        _step = int(sched_cfg["step"])
+        _gamma = float(sched_cfg.get("gamma", 0.5))
+        sched_g = torch.optim.lr_scheduler.StepLR(opt_g, step_size=_step, gamma=_gamma)
+        sched_d = torch.optim.lr_scheduler.StepLR(opt_d, step_size=_step, gamma=_gamma)
 
     amp_enabled = device.type == "cuda" and bool(tr_cfg.get("mixed_precision", True))
     scaler = torch.cuda.amp.GradScaler(enabled=amp_enabled)
@@ -333,6 +357,8 @@ def _train_gan(
         if "g_optimizer" in ckpt: opt_g.load_state_dict(ckpt["g_optimizer"])
         if "d_optimizer" in ckpt: opt_d.load_state_dict(ckpt["d_optimizer"])
         if "scaler_state" in ckpt: scaler.load_state_dict(ckpt["scaler_state"])
+        if sched_g and ckpt.get("sched_g"): sched_g.load_state_dict(ckpt["sched_g"])
+        if sched_d and ckpt.get("sched_d"): sched_d.load_state_dict(ckpt["sched_d"])
         current_iter = int(ckpt.get("iter", 0))
         best_psnr    = float(ckpt.get("best_psnr", float("-inf")))
         print(f"Resumed from {resume} at iter {current_iter}")
@@ -345,6 +371,8 @@ def _train_gan(
             "g_optimizer": opt_g.state_dict(),
             "d_optimizer": opt_d.state_dict(),
             "scaler_state": scaler.state_dict(),
+            "sched_g": sched_g.state_dict() if sched_g else None,
+            "sched_d": sched_d.state_dict() if sched_d else None,
             "config": cfg,
         })
 
@@ -370,6 +398,8 @@ def _train_gan(
             scaler.scale(g_loss).backward()
             scaler.step(opt_g)
             scaler.update()
+            if sched_g is not None:
+                sched_g.step()
 
             running_g    += float(g_loss.item())
             current_iter += 1
@@ -424,6 +454,10 @@ def _train_gan(
         scaler.step(opt_g)
 
         scaler.update()
+        if sched_g is not None:
+            sched_g.step()
+        if sched_d is not None:
+            sched_d.step()
 
         running_g    += float(g_loss.item())
         running_d    += float(d_loss.item())
@@ -515,15 +549,72 @@ def _parse_args():
 
     Returns:
         Parsed :class:`argparse.Namespace` with ``config``, ``name``,
-        and ``resume`` fields.
+        ``resume``, ``lr``, ``total_iters``, and ``set`` fields.
     """
     p = argparse.ArgumentParser(description="Train an SR model for AVAI2026")
     p.add_argument("--config", required=True, help="Path to YAML config file")
     p.add_argument("--name", default=None,
-                   help="Run name — all outputs go to runs/<name>/")
+                   help="Run name — all outputs go to runs/<model>/<name>/")
     p.add_argument("--resume", default=None,
                    help="Path to checkpoint to resume from")
+    # Convenience overrides for hyperparameter tuning (avoid editing configs).
+    p.add_argument("--lr", type=float, default=None,
+                   help="Override learning rate. Sets every LR key present in the "
+                        "config (learning_rate, and g/d_learning_rate for the GAN).")
+    p.add_argument("--total_iters", type=int, default=None,
+                   help="Override training.total_iters (use a short budget for pilots).")
+    p.add_argument("--set", action="append", default=[], metavar="KEY=VALUE",
+                   help="Override any config value by dotted path, e.g. "
+                        "--set model.n_iter=8 --set model.loss_weights.adversarial=0.001 "
+                        ". Repeatable. The key must already exist in the config.")
     return p.parse_args()
+
+
+def _apply_overrides(cfg: dict, args) -> list:
+    """Apply CLI hyperparameter overrides to *cfg* in place.
+
+    --lr and --total_iters are convenience shortcuts; --set KEY=VALUE overrides
+    any existing config entry by dotted path (value parsed as YAML, so numbers
+    and booleans are typed correctly). Overriding a key that does not already
+    exist raises KeyError, so typos cannot silently create a junk setting.
+
+    Returns:
+        A list of human-readable "key=value" strings describing what was changed
+        (for logging).
+    """
+    applied = []
+
+    if args.lr is not None:
+        tr = cfg["training"]
+        lr_keys = [k for k in ("learning_rate", "g_learning_rate", "d_learning_rate") if k in tr]
+        if not lr_keys:
+            raise KeyError("--lr given but the config has no learning-rate key.")
+        for k in lr_keys:
+            tr[k] = args.lr
+            applied.append(f"training.{k}={args.lr}")
+
+    if args.total_iters is not None:
+        cfg["training"]["total_iters"] = args.total_iters
+        applied.append(f"training.total_iters={args.total_iters}")
+
+    for item in args.set:
+        if "=" not in item:
+            raise ValueError(f"--set expects KEY=VALUE, got: {item!r}")
+        key, _, raw = item.partition("=")
+        value = yaml.safe_load(raw)  # types "1e-4"->float, "8"->int, "true"->bool
+        parts = key.split(".")
+        d = cfg
+        for p in parts[:-1]:
+            if not isinstance(d, dict) or p not in d:
+                raise KeyError(f"--set key not found in config: {key!r} (at {p!r})")
+            d = d[p]
+        leaf = parts[-1]
+        if not isinstance(d, dict) or leaf not in d:
+            raise KeyError(f"--set key not found in config: {key!r} (at {leaf!r})")
+        d[leaf] = value
+        applied.append(f"{key}={value}")
+
+    return applied
 
 
 def main():
@@ -531,26 +622,31 @@ def main():
     args = _parse_args()
     cfg = _load_yaml(args.config)
 
+    # Apply CLI hyperparameter overrides (--lr / --total_iters / --set) before
+    # anything else reads the config.
+    overrides = _apply_overrides(cfg, args)
+    if overrides:
+        print("Overrides: " + " | ".join(overrides))
+
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     if device.type == "cuda":
         torch.backends.cudnn.benchmark = True
     print(f"Using device: {device}")
 
-    # Named run: redirect all outputs to runs/<name>/
+    # Named run: redirect all outputs to runs/<model>/<name>/
+    run_dir = None
     if args.name:
         run_dir = ROOT / "runs" / cfg["model"]["name"] / args.name
         run_dir.mkdir(parents=True, exist_ok=True)
         cfg["output"]["checkpoints"] = str(run_dir)
         cfg["output"]["logs"] = str(run_dir)
-        # Save a copy of the config so the run is self-documenting
-        shutil.copy(args.config, run_dir / "config.yaml")
         print(f"Run directory: {run_dir}")
 
     # Override resume from CLI if provided
     if args.resume:
         cfg["training"]["resume"] = args.resume
 
-    set_seed(int(cfg["training"].get("seed", 42))) #reproducability
+    set_seed(int(cfg["training"].get("seed", 42))) #reproducibility
 
     log_dir = Path(cfg["output"]["logs"])
     is_gan = cfg["model"]["name"] == "gan"
@@ -566,6 +662,12 @@ def main():
     # Inject scale into model config so from_config() can use it
     if "scale" not in cfg["model"]:
         cfg["model"]["scale"] = cfg["dataset"]["scale"]
+
+    # Save the EFFECTIVE config (after overrides + scale injection) so the run
+    # folder documents exactly what was trained.
+    if run_dir is not None:
+        with open(run_dir / "config.yaml", "w") as f:
+            yaml.safe_dump(cfg, f, sort_keys=False)
 
     model = build_model(model_name, cfg["model"]).to(device)
     print(f"Model: {model_name} | scale x{cfg['dataset']['scale']}")

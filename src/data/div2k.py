@@ -49,16 +49,40 @@ def _lr_path(hr_path: Path, lr_root: Path, scale: int) -> Path:
     return lr_root / f"{hr_path.stem}x{scale}{hr_path.suffix}"
 
 
+def val_indices(n_images: int, val_count: int, val_seed: int) -> set:
+    """Deterministically choose which train images are held out for validation.
+
+    The selection depends only on (n_images, val_count, val_seed), so "train"
+    and "val" always agree on the partition and it is reproducible across runs
+    and machines. Returns the set of indices (into the sorted train image list)
+    that belong to the validation subset.
+    """
+    rng = np.random.RandomState(val_seed)
+    chosen = rng.choice(n_images, size=min(val_count, n_images), replace=False)
+    return set(int(i) for i in chosen)
+
+
 class DIV2KDataset(Dataset):
     """DIV2K dataset — returns (lr, hr) float32 RGB tensors in [0, 1].
 
+    Three-way split (DIV2K ships HR ground truth for train + valid only; its
+    test set has no public ground truth, so the DIV2K *valid* images are used
+    as our held-out test set):
+
+      - "train": DIV2K train images minus a fixed held-out validation subset.
+      - "val":   that fixed held-out subset (carved from DIV2K train). Used
+                 ONLY for checkpoint selection during training — never reported.
+      - "test":  all DIV2K valid images. Final reported metrics; never tuned on.
+
     Args:
         root:              Path to data/DIV2K.
-        split:             "train" or "valid".
+        split:             "train", "val", or "test".
         scale:             Upscaling factor (8 or 16).
-        patch_size:        HR crop size for training (ignored for validation).
+        patch_size:        HR crop size for training (ignored for val/test).
         patches_per_epoch: Virtual epoch length for training.
-        augment:           Random flip/rotate during training.
+        augment:           Random flip/rotate (train only).
+        val_count:         Number of train images held out for validation.
+        val_seed:          Seed fixing which train images form the val subset.
     """
 
     def __init__(
@@ -69,19 +93,34 @@ class DIV2KDataset(Dataset):
         patch_size: int = 128,
         patches_per_epoch: int = 4000,
         augment: bool = True,
+        val_count: int = 25,
+        val_seed: int = 42,
     ) -> None:
-        assert split in ("train", "valid"), f"split must be 'train' or 'valid'"
+        assert split in ("train", "val", "test"), \
+            "split must be 'train', 'val', or 'test'"
         self.root = Path(root)
         self.split = split
         self.scale = scale
         self.patch_size = patch_size
         self.patches_per_epoch = patches_per_epoch
-        self.augment = augment and split == "train"
+        self.is_train = split == "train"
+        self.augment = augment and self.is_train
 
-        hr_subdir = "DIV2K_train_HR" if split == "train" else "DIV2K_valid_HR"
-        self.hr_paths = _collect_images(self.root / hr_subdir)
+        # train/val come from the DIV2K train folders; test from the valid folders.
+        source = "valid" if split == "test" else "train"
+        hr_subdir = f"DIV2K_{source}_HR"
+        all_hr = _collect_images(self.root / hr_subdir)
 
-        lr_subdir = f"DIV2K_{'train' if split == 'train' else 'valid'}_LR_x{scale}"
+        if split in ("train", "val"):
+            val_idx = val_indices(len(all_hr), val_count, val_seed)
+            if split == "train":
+                self.hr_paths = [p for i, p in enumerate(all_hr) if i not in val_idx]
+            else:  # "val"
+                self.hr_paths = [p for i, p in enumerate(all_hr) if i in val_idx]
+        else:  # "test"
+            self.hr_paths = all_hr
+
+        lr_subdir = f"DIV2K_{source}_LR_x{scale}"
         lr_root = self.root / lr_subdir
         self.lr_paths = [_lr_path(p, lr_root, scale) for p in self.hr_paths]
         missing = [p for p in self.lr_paths if not p.exists()]
@@ -101,9 +140,9 @@ class DIV2KDataset(Dataset):
         """Return the virtual epoch length.
 
         Training: ``patches_per_epoch`` (images are sampled randomly, not sequentially).
-        Validation: the actual number of HR images (100 for DIV2K valid).
+        Val/test: the actual number of HR images (25 val, 100 test by default).
         """
-        return self.patches_per_epoch if self.split == "train" else len(self.hr_paths)
+        return self.patches_per_epoch if self.is_train else len(self.hr_paths)
 
     def __getitem__(self, idx: int):
         """
@@ -132,7 +171,7 @@ class DIV2KDataset(Dataset):
 
         REF: use read_image_bgr(), bgr_to_tensor(), mod_crop() from src/utils/image.py.
         """
-        if self.split == "train":
+        if self.is_train:
             img_idx = torch.randint(len(self.hr_paths), (1,)).item()
             hr_bgr = read_image_bgr(self.hr_paths[img_idx])
             lr_bgr = read_image_bgr(self.lr_paths[img_idx])

@@ -13,6 +13,10 @@ training:
   pretrain_iters: 70000   # Phase 1: pixel-only pre-training (Ledig et al. §3.4)
   g_learning_rate: 0.0001
   d_learning_rate: 0.0001
+  lr_scheduler:
+    type: "step"
+    step: 50000
+    gamma: 0.5
   log_every: 100
   val_every: 5000
   save_every: 10000

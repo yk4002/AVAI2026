@@ -43,7 +43,6 @@ def downscale_x2(lr_x8: torch.Tensor) -> torch.Tensor:
 
     Returns:
         [B, 3, H//2, W//2] (or [3, H//2, W//2]), clamped to [0, 1].
-
     """
     unbatched = lr_x8.dim() == 3
     if unbatched:

@@ -4,6 +4,14 @@ dataset:
   patch_size: 128
   patches_per_epoch: 4000
 
+model:
+  name: "deep_unfolding"
+  scale: 8
+  n_iter: 5     # number of unrolled gradient steps
+  nf: 32        # denoiser feature channels
+  n_res: 4      # residual blocks in the denoiser
+
+  
 training:
   device: "cuda"
   seed: 42
@@ -11,18 +19,17 @@ training:
   num_workers: 4
   total_iters: 100000
   learning_rate: 0.0001
+  lr_scheduler:
+    type: "step"
+    step: 50000
+    gamma: 0.5
   log_every: 100
   val_every: 5000
   save_every: 10000
   resume: null
   mixed_precision: true
 
-model:
-  name: "deep_unfolding"
-  scale: 8
-  n_iter: 5     # number of unrolled gradient steps
-  nf: 32        # denoiser feature channels
-  n_res: 4      # residual blocks in the denoiser
+
 
 output:
   checkpoints: "checkpoints/deep_unfolding_x8"

@@ -4,6 +4,17 @@ dataset:
   patch_size: 128
   patches_per_epoch: 4000
 
+
+model:
+  name: "transformer"
+  scale: 8
+  dim: 60           # feature channels per token
+  n_blocks: 6       # number of RSTBs
+  depth: 2          # Swin Transformer Layers per RSTB (alternates W-MSA / SW-MSA)
+  n_heads: 4        # attention heads per block
+  window_size: 8    # local attention window size
+  mlp_ratio: 2.0    # FFN hidden dim = dim * mlp_ratio
+  
 training:
   device: "cuda"
   seed: 42
@@ -21,15 +32,7 @@ training:
   resume: null
   mixed_precision: false
 
-model:
-  name: "transformer"
-  scale: 8
-  dim: 60           # feature channels per token
-  n_blocks: 6       # number of RSTBs
-  depth: 2          # Swin Transformer Layers per RSTB (alternates W-MSA / SW-MSA)
-  n_heads: 4        # attention heads per block
-  window_size: 8    # local attention window size
-  mlp_ratio: 2.0    # FFN hidden dim = dim * mlp_ratio
+
 
 output:
   checkpoints: "checkpoints/transformer_x8"

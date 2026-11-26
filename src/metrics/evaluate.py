@@ -92,7 +92,7 @@ class ReferenceMetrics:
             "ssim": float(self.ssim(sr_y, hr_y).item()),
         }
 
-        # RGB in [-1, 1]: LPIPStr
+        # RGB in [-1, 1]: LPIPS
         if self.use_lpips:
             sr_rgb = bgr_to_tensor(sr_bgr).unsqueeze(0).to(self.device)  # [1, 3, H, W]
             hr_rgb = bgr_to_tensor(hr_bgr).unsqueeze(0).to(self.device)

@@ -5,6 +5,7 @@
 # If loss drops to ~0, the architecture + gradient flow are correct and any
 # real-training stagnation is an LR / schedule / data issue. If it plateaus,
 # there is a genuine architecture or wiring bug.
+#DELETE EVENTUALLY
 #
 # Usage: python scripts/overfit_test.py --config configs/transformer_x8.yaml
 

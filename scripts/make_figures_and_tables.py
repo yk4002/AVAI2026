@@ -60,11 +60,11 @@ METRICS = ["psnr", "ssim", "lpips"]
 METRIC_LABELS = {"psnr": "PSNR (dB)", "ssim": "SSIM", "lpips": "LPIPS ↓"}
 
 # Conditions and their noise sigma (sigma=0 → baseline)
-NOISE_CONDITIONS = ["baseline_x8", "noise_10", "noise_25", "noise_50"]
+NOISE_CONDITIONS = ["x8", "noise_10", "noise_25", "noise_50"]
 NOISE_SIGMAS     = [0, 10, 25, 50]
 
 COND_LABELS = {
-    "baseline_x8": "Baseline x8",
+    "x8": "Baseline x8",
     "noise_10":    r"Noise $\sigma$=10",
     "noise_25":    r"Noise $\sigma$=25",
     "noise_50":    r"Noise $\sigma$=50",
@@ -73,7 +73,7 @@ COND_LABELS = {
 
 
 # ---------------------------------------------------------------------------
-# Shared helpers
+# helpers for graphing
 # ---------------------------------------------------------------------------
 
 def _fmt(value: float, metric: str) -> str:
@@ -90,7 +90,7 @@ def _plot_save(fig: plt.Figure, path: Path) -> None:
     print(f"  Saved → {path}")
 
 
-def _apply_style() -> None:
+def style() -> None:
     """Apply a clean, report-ready style to all subsequent figures."""
     plt.rcParams.update({
         "font.size":        10,
@@ -148,10 +148,10 @@ def _load_train_log(log_path: Path) -> dict:
     PSNR for SR is always > 10 dB, while L1 loss is always < 1.0.
 
     Returns a dict with keys:
-        train_steps, train_loss              — for all models
+        train_steps, train_loss              —  all models
         d_loss                               — GAN discriminator (may be absent)
         val_steps, val_psnr, val_ssim        — recovered val rows
-        is_gan                               — bool
+        is_gan                               — boolean value
     Returns an empty dict if the file does not exist or is empty.
     """
     if not log_path.exists():
@@ -256,6 +256,8 @@ def _load_train_log(log_path: Path) -> dict:
     return result
 
 
+
+
 # ---------------------------------------------------------------------------
 # Figure: 4.1 — Method comparison bar charts (Experiment A)
 # ---------------------------------------------------------------------------
@@ -274,7 +276,7 @@ def plot_4_1_comparison(summary: dict, methods: list, out_dir: Path) -> None:
     for ax, metric in zip(axes, METRICS):
         labels, values, colors = [], [], []
         for m in methods:
-            d = summary.get((m, "baseline_x8"), {})
+            d = summary.get((m, "x8"), {})
             if metric in d:
                 labels.append(METHOD_LABELS[m])
                 values.append(d[metric])
@@ -309,6 +311,9 @@ def plot_4_1_comparison(summary: dict, methods: list, out_dir: Path) -> None:
 
     plt.tight_layout()
     _plot_save(fig, out_dir / "4_1_comparison.png")
+
+
+
 
 
 # ---------------------------------------------------------------------------
@@ -422,6 +427,9 @@ def plot_4_1_training_curves(log_dir: Path, methods: list, out_dir: Path) -> Non
     _plot_save(fig2, out_dir / "4_1_gan_losses.png")
 
 
+
+
+
 # ---------------------------------------------------------------------------
 # Figure: 4.2 — Noise degradation line plots (Experiment B)
 # ---------------------------------------------------------------------------
@@ -429,7 +437,7 @@ def plot_4_1_training_curves(log_dir: Path, methods: list, out_dir: Path) -> Non
 def plot_4_2_noise(summary: dict, methods: list, out_dir: Path) -> None:
     """Line plots of PSNR / SSIM / LPIPS vs noise level sigma for all methods.
 
-    The sigma=0 point uses the baseline_x8 results.
+    The sigma=0 point uses the x8 results.
 
     Args:
         summary:  Loaded via load_summary().
@@ -486,7 +494,7 @@ def plot_4_3_downscaling(summary: dict, methods: list, out_dir: Path) -> None:
     x16_color = "#FF8A65"  # orange
 
     for ax, metric in zip(axes, METRICS):
-        x8_vals  = [summary.get((m, "baseline_x8"), {}).get(metric, float("nan")) for m in methods]
+        x8_vals  = [summary.get((m, "x8"), {}).get(metric, float("nan")) for m in methods]
         x16_vals = [summary.get((m, "x16"),         {}).get(metric, float("nan")) for m in methods]
 
         # Only plot methods that have at least one valid value
@@ -531,6 +539,8 @@ def plot_4_3_downscaling(summary: dict, methods: list, out_dir: Path) -> None:
 
     plt.tight_layout()
     _plot_save(fig, out_dir / "4_3_downscaling.png")
+
+
 
 
 # ---------------------------------------------------------------------------
@@ -629,7 +639,7 @@ def write_latex_table(summary: dict, methods: list, out_dir: Path) -> None:
         methods: Ordered list of method names.
         out_dir: Directory to write results_table.tex.
     """
-    all_conditions = ["baseline_x8", "noise_10", "noise_25", "noise_50", "x16"]
+    all_conditions = ["x8", "noise_10", "noise_25", "noise_50", "x16"]
 
     lines = [
         r"\begin{table}[h]",
@@ -713,7 +723,7 @@ def main() -> None:
     out_dir     = ROOT / args.out_dir
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    _apply_style()
+    style()
 
     methods = args.methods
     print(f"Results dir : {results_dir}")
@@ -725,7 +735,7 @@ def main() -> None:
     if summary:
         print(f"Loaded {len(summary)} (method, condition) result entries from summary.csv")
     else:
-        print("  [WARN] No results loaded — most quantitative plots will be blank.")
+        print("  [WARN] No results loaded,  quantitative plots will be blank.")
 
     # --- Experiment A ---
     print("\n[4.1] Method comparison bar charts")
@@ -745,7 +755,7 @@ def main() -> None:
     # --- Qualitative ---
     if not args.skip_qualitative:
         print("\n[Qualitative] Side-by-side comparison grids")
-        all_conditions = ["baseline_x8", "noise_10", "noise_25", "noise_50", "x16"]
+        all_conditions = ["x8", "noise_10", "noise_25", "noise_50", "x16"]
         plot_qualitative(results_dir, methods, all_conditions, out_dir)
 
     # --- LaTeX table ---

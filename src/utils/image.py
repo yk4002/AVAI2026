@@ -1,8 +1,6 @@
 # src/utils/image.py
 #
-# Provenance: ported from SISR/utils/image.py (student-written original).
-# Changes for AVAI2026: added/improved docstrings; all functions and conventions
-# are identical to SISR so that metric results are directly comparable.
+#Functions to help with images
 #
 import cv2
 import numpy as np
