@@ -178,6 +178,21 @@ python scripts/compare_runs.py                 # all models
 python scripts/compare_runs.py --model transformer
 ```
 
+**Selecting the GAN (LPIPS + visual on val, NOT PSNR).** The GAN's quality is
+perceptual, so rank it on **val** LPIPS + the saved strips, and evaluate the
+`latest.pth` (final adversarial model), not `best.pth`. Run `evaluate.py` with
+`--split val` so the test set stays untouched — it prints val PSNR/SSIM/LPIPS and
+saves the 25 val LR|SR|HR strips to `results/val/<model>/<condition>/images/`:
+```bash
+python scripts/evaluate.py --split val \
+  --config runs/gan/sweep_adversarial_0.001/config.yaml \
+  --checkpoint runs/gan/sweep_adversarial_0.001/latest.pth --condition x8
+```
+Do this for each adversarial-weight run, compare val LPIPS, and eyeball the same
+image indices across runs. The same `--split val` + `--condition noise_25` works
+for visual noise-robustness checks. (`--split test`, the default, is for final
+reported numbers only.)
+
 See `docs/hyperparameter_tuning_plan.md` for the full methodology (what to tune per
 model, folder layout, and picking winners — GAN by LPIPS/visual, not PSNR).
 
@@ -188,6 +203,20 @@ model, folder layout, and picking winners — GAN by LPIPS/visual, not PSNR).
 ```bash
 python scripts/evaluate.py --config configs/deep_unfolding_x8.yaml --checkpoint runs/deep_unfolding/run1/best.pth --condition x8
 ```
+
+> **Use the run's own config when evaluating a `--name`/sweep run.** The `--config`
+> must match the architecture the checkpoint was trained with. Sweeps change the
+> architecture via `--set` (e.g. `model.n_iter`), so the base `configs/*.yaml` may
+> no longer match and you'll get a state_dict shape/key mismatch. Each run saves its
+> **effective** config, so point `--config` at that:
+> ```bash
+> python scripts/evaluate.py \
+>   --config runs/deep_unfolding/sweep_n_iter_8/config.yaml \
+>   --checkpoint runs/deep_unfolding/sweep_n_iter_8/best.pth --condition x8
+> ```
+> The base `configs/*.yaml` only works when the run used no architecture-changing
+> overrides. (Finals trained without `--name` land in `checkpoints/<model>_<scale>/`
+> and match their base config.)
 
 Outputs go to `results/<model>/<condition>/` automatically. Override the base with `--results_dir`.
 

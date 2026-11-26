@@ -127,10 +127,9 @@ def evaluate(
     condition: str,
     output_dir: "Path | str",
     device: torch.device,
+    split: str = "test",
 ) -> Path:
-    """Evaluate one model under one condition on the held-out test set.
-
-    The test set is the DIV2K validation split (never used for model selection).
+    """Evaluate one model under one condition on the chosen split.
 
     Args:
         cfg:             Config dict (from YAML).
@@ -138,6 +137,10 @@ def evaluate(
         condition:       Test condition string (see module docstring).
         output_dir:      Directory to save results CSV and SR images.
         device:          Torch device.
+        split:           "test" for final reported numbers (the 100 DIV2K valid
+                         images), or "val" for tuning / visual QA on the 25
+                         held-out train images. Use "val" when choosing
+                         hyperparameters so the test set stays untouched.
 
     Returns:
         Path to the results CSV file.
@@ -167,14 +170,14 @@ def evaluate(
 
     # --- Dataset ---
     dataset_scale = int(cfg["dataset"]["scale"])
-    # Final metrics are reported on the held-out TEST split (DIV2K valid images),
-    # which is never used for checkpoint selection or tuning.
-    valid_ds = DIV2KDataset(
+    # "test" = the 100 DIV2K valid images (final reported numbers, never tuned on).
+    # "val"  = the 25 held-out train images (hyperparameter tuning / visual QA).
+    eval_ds = DIV2KDataset(
         root=Path(cfg["dataset"]["root"]),
-        split="test",
+        split=split,
         scale=dataset_scale,
     )
-    valid_loader = DataLoader(valid_ds, batch_size=1, shuffle=False, num_workers=0)
+    valid_loader = DataLoader(eval_ds, batch_size=1, shuffle=False, num_workers=0)
 
     # --- Metrics ---
     metrics = ReferenceMetrics(device=device, use_lpips=True)
@@ -246,6 +249,10 @@ def _parse_args():
                    help="x8 | noise_10 | noise_25 | noise_50 | x16")
     p.add_argument("--results_dir", default="results",
                    help="Base output directory; outputs go to <results_dir>/<model>/<condition>/ (default: results)")
+    p.add_argument("--split", default="test", choices=["test", "val"],
+                   help="'test' for final reported numbers (100 DIV2K valid images); "
+                        "'val' for tuning / visual QA on the 25 held-out train images "
+                        "(keeps the test set untouched). Default: test.")
     return p.parse_args()
 
 
@@ -254,7 +261,9 @@ if __name__ == "__main__":
     with open(args.config) as f:
         cfg = yaml.safe_load(f)
     model_name = cfg["model"]["name"]
-    output_dir = ROOT / args.results_dir / model_name / args.condition
+    # Keep val-split outputs in a separate tree so they never overwrite test results.
+    base = ROOT / args.results_dir
+    output_dir = (base if args.split == "test" else base / "val") / model_name / args.condition
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     evaluate(
         cfg=cfg,
@@ -262,4 +271,5 @@ if __name__ == "__main__":
         condition=args.condition,
         output_dir=output_dir,
         device=device,
+        split=args.split,
     )

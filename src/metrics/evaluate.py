@@ -46,11 +46,6 @@ class ReferenceMetrics:
         LPIPS measures perceptual similarity using deep features; colour matters.
         The AlexNet backbone is the most widely reported choice in SR papers.
 
-    PRE-DOWNLOADING LPIPS WEIGHTS (required on lab machine with no internet):
-        On a machine with internet:
-            python -c "import lpips; lpips.LPIPS(net='alex')"
-        This caches the weights in ~/.cache/torch/hub/checkpoints/.
-        Copy that directory to the lab machine before running experiments.
     """
 
     def __init__(self, device: torch.device, use_lpips: bool = True) -> None:

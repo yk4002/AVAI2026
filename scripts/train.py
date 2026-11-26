@@ -340,7 +340,15 @@ def _train_gan(
     total_iters = int(tr_cfg["total_iters"])
     # Default: 70 % pre-training, 30 % adversarial (approximates the paper's 10:1 ratio
     # under a reduced total budget)
-    pretrain_iters = int(tr_cfg.get("pretrain_iters", int(total_iters * 0.7)))
+    # Phase 1 (pixel pre-training) length. Prefer pretrain_fraction, which scales
+    # automatically with total_iters (so pilots/sweeps keep the same ratio); fall
+    # back to an explicit pretrain_iters if given, else 70% (approximates the
+    # paper's 10:1 pre-train:adversarial ratio under a reduced budget).
+    if "pretrain_iters" in tr_cfg:
+        pretrain_iters = int(tr_cfg["pretrain_iters"])
+    else:
+        pretrain_fraction = float(tr_cfg.get("pretrain_fraction", 0.7))
+        pretrain_iters = int(round(pretrain_fraction * total_iters))
     log_every  = int(tr_cfg.get("log_every",  100))
     val_every  = int(tr_cfg.get("val_every",  5000))
     save_every = int(tr_cfg.get("save_every", 10000))
