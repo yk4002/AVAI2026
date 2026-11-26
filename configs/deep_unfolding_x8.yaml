@@ -17,15 +17,15 @@ training:
   seed: 42
   batch_size: 8
   num_workers: 4
-  total_iters: 100000
+  total_iters: 2000        # PILOT size — finals: 100000
   learning_rate: 0.0001
   lr_scheduler:
     type: "step"
-    step: 50000
+    step: 1000             # PILOT — finals: 50000
     gamma: 0.5
-  log_every: 100
-  val_every: 5000
-  save_every: 10000
+  log_every: 20            # PILOT — finals: 100
+  val_every: 200           # PILOT — finals: 5000
+  save_every: 500          # PILOT — finals: 10000
   resume: null
   mixed_precision: true
 

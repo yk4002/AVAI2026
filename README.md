@@ -131,6 +131,58 @@ Each run folder `runs/<model>/<name>/` contains:
 
 ---
 
+### 1b. Hyperparameter tuning (sweeps)
+
+`sweep.py` launches `train.py` once per value of a hyperparameter (sequentially),
+each into its own `runs/<model>/sweep_<param>_<value>/` folder. The x8 configs are
+currently at **PILOT size** (`total_iters: 2000`); restore the full values (see the
+`# PILOT — finals:` comments in each config) before training finals.
+
+**Deep Unfolding**
+```bash
+# P1 — learning rate
+python scripts/sweep.py --config configs/deep_unfolding_x8.yaml --param lr --values 5e-5 1e-4 2e-4
+# P2 — unrolling depth (also a report ablation)
+python scripts/sweep.py --config configs/deep_unfolding_x8.yaml --param model.n_iter --values 3 5 8
+```
+
+**Transformer**
+```bash
+# P1 — learning rate
+python scripts/sweep.py --config configs/transformer_x8.yaml --param lr --values 1e-4 2e-4 3e-4
+# P2 (optional) — capacity
+python scripts/sweep.py --config configs/transformer_x8.yaml --param model.dim --values 60 96
+# only if the transformer underperforms (more attention windows / context; may need lower batch_size)
+python scripts/sweep.py --config configs/transformer_x8.yaml --param dataset.patch_size --values 128 192
+```
+
+**GAN** (adversarial sweep needs longer than 2000 iters to be meaningful; LR sweep is
+more informative at pilot size)
+```bash
+# P1 — adversarial weight
+python scripts/sweep.py --config configs/gan_x8.yaml --param model.loss_weights.adversarial --values 0.001 0.005 0.01
+# P2 (optional) — generator/discriminator LR (pixel pre-training phase)
+python scripts/sweep.py --config configs/gan_x8.yaml --param lr --values 1e-4 2e-4
+```
+
+**Override flags** (used by `sweep.py`, also usable directly on `train.py`):
+`--lr` (sets all LR keys, incl. the GAN's g/d), `--total_iters`, and
+`--set KEY=VALUE` (any dotted config key; a typo errors out). Example:
+```bash
+python scripts/train.py --config configs/transformer_x8.yaml --name pilot_lr1e-4 --lr 1e-4 --total_iters 25000
+```
+
+**Compare runs** (read-only; ranks by best val PSNR):
+```bash
+python scripts/compare_runs.py                 # all models
+python scripts/compare_runs.py --model transformer
+```
+
+See `docs/hyperparameter_tuning_plan.md` for the full methodology (what to tune per
+model, folder layout, and picking winners — GAN by LPIPS/visual, not PSNR).
+
+---
+
 ### 2. Evaluate a single model
 
 ```bash
