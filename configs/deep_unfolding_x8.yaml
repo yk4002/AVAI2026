@@ -8,8 +8,8 @@ model:
   name: "deep_unfolding"
   scale: 8
   n_iter: 5     # number of unrolled gradient steps
-  nf: 32        # denoiser feature channels
-  n_res: 4      # residual blocks in the denoiser
+  nf: 64        # denoiser feature channels
+  n_res: 8      # residual blocks in the denoiser
 
   
 training:

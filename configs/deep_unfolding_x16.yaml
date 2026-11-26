@@ -12,8 +12,8 @@ model:
   name: "deep_unfolding"
   scale: 16
   n_iter: 5
-  nf: 32
-  n_res: 4
+  nf: 64
+  n_res: 8
 
   
 training:
