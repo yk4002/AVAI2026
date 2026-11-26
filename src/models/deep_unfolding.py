@@ -15,7 +15,7 @@
 #      (a small ResNet CNN that enforces natural image statistics)
 #
 # α_k are learnable per-iteration step sizes (passed through sigmoid to keep
-# them in (0, 1)). One shared Denoiser is used at every iteration.
+# them in (0, 1)). Each iteration has its own Denoiser (stage-specific weights).
 #
 # REF: Monga et al., "Algorithm Unrolling: Interpretable, Efficient Deep
 #      Learning for Signal and Image Processing", IEEE Signal Processing
@@ -106,8 +106,11 @@ class DeepUnfoldingNet(nn.Module):
         # One learnable step size per iteration (α_k)
         self.alphas = nn.Parameter(torch.ones(n_iter) * 0.1)
 
-        # Shared denoiser CNN (same weights used at every iteration)
-        self.denoiser = _Denoiser(nf, n_res)
+        # One denoiser per unrolled iteration (stage-specific weights). This is
+        # the canonical algorithm-unrolling form: each iteration is its own
+        # learnable layer, so early stages learn coarse correction and later
+        # stages learn fine refinement (cf. Monga et al. 2021).
+        self.denoisers = nn.ModuleList([_Denoiser(nf, n_res) for _ in range(n_iter)])
 
     @classmethod
     def from_config(cls, cfg: dict) -> "DeepUnfoldingNet":
@@ -145,7 +148,7 @@ class DeepUnfoldingNet(nn.Module):
                                  mode="bicubic", align_corners=False)
             alpha = torch.sigmoid(self.alphas[k])
             x = x - alpha * grad
-            x = self.denoiser(x)
+            x = self.denoisers[k](x)
 
         return x
 
