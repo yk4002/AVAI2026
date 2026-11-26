@@ -9,7 +9,7 @@ training:
   seed: 42
   batch_size: 8
   num_workers: 4
-  total_iters: 20000       # GAN TUNING budget (adversarial phase needs room) — finals: 100000
+  total_iters: 2000       # GAN TUNING budget (adversarial phase needs room) — finals: 100000
   pretrain_fraction: 0.7   # Phase 1 (pixel-only pre-training) as a fraction of total_iters — scales automatically (Ledig et al. §3.4)
   g_learning_rate: 0.0001
   d_learning_rate: 0.0001

@@ -355,7 +355,7 @@ def _train_gan(
 
     current_iter = 0
     best_psnr    = float("-inf")
-    running_g    = running_d = 0.0
+    running_g    = running_d = running_pixel = 0.0
 
     resume = tr_cfg.get("resume")
     if resume:
@@ -409,19 +409,21 @@ def _train_gan(
             if sched_g is not None:
                 sched_g.step()
 
-            running_g    += float(g_loss.item())
+            running_g     += float(g_loss.item())
+            running_pixel += float(g_loss.item())  # phase 1: g_loss IS the pixel L1
             current_iter += 1
             pbar.update(1)
 
             if current_iter % log_every == 0:
                 logger.log(current_iter, {
+                    "train/pixel_loss": running_pixel / log_every,
                     "train/g_loss": running_g / log_every,
                     "train/g_lr":   opt_g.param_groups[0]["lr"],
                 })
-                running_g = 0.0
+                running_g = running_pixel = 0.0
 
             if current_iter % val_every == 0:
-                val_metrics = _validate(model, valid_loader, device, scale, metrics)
+                val_metrics = _validate(model, valid_loader, device, scale, metrics, criterion=pixel_criterion)
                 logger.log(current_iter, val_metrics)
                 if val_metrics["val/psnr"] > best_psnr:
                     best_psnr = val_metrics["val/psnr"]
@@ -437,7 +439,7 @@ def _train_gan(
     # Phase 2: adversarial fine-tuning — discriminator + generator
     # ------------------------------------------------------------------
     pbar.set_description(f"Phase 2 — adversarial fine-tuning ({pretrain_iters}→{total_iters})")
-    running_g = running_d = 0.0
+    running_g = running_d = running_pixel = 0.0
 
     while current_iter < total_iters:
         batch, loader_iter = _next_batch(loader_iter, train_loader)
@@ -458,6 +460,7 @@ def _train_gan(
         with torch.cuda.amp.autocast(enabled=amp_enabled):
             sr     = model.generator(lr_imgs)
             g_loss = model.generator_step(sr, hr_imgs)
+            l_pixel = pixel_criterion(sr, hr_imgs).detach()  # pixel component, for logging only
         scaler.scale(g_loss).backward()
         scaler.step(opt_g)
 
@@ -467,21 +470,23 @@ def _train_gan(
         if sched_d is not None:
             sched_d.step()
 
-        running_g    += float(g_loss.item())
-        running_d    += float(d_loss.item())
+        running_g     += float(g_loss.item())
+        running_d     += float(d_loss.item())
+        running_pixel += float(l_pixel.item())
         current_iter += 1
         pbar.update(1)
 
         if current_iter % log_every == 0:
             logger.log(current_iter, {
+                "train/pixel_loss": running_pixel / log_every,
                 "train/g_loss": running_g / log_every,
                 "train/d_loss": running_d / log_every,
                 "train/g_lr":   opt_g.param_groups[0]["lr"],
             })
-            running_g = running_d = 0.0
+            running_g = running_d = running_pixel = 0.0
 
         if current_iter % val_every == 0:
-            val_metrics = _validate(model, valid_loader, device, scale, metrics)
+            val_metrics = _validate(model, valid_loader, device, scale, metrics, criterion=pixel_criterion)
             logger.log(current_iter, val_metrics)
             if val_metrics["val/psnr"] > best_psnr:
                 best_psnr = val_metrics["val/psnr"]
@@ -519,32 +524,60 @@ def _save_loss_plot(log_path: Path, out_path: Path, is_gan: bool) -> None:
                 vals.append(float(r[key]))
         return iters, vals
 
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(14, 5))
+    n_cols = 3 if is_gan else 2
+    fig, axes = plt.subplots(1, n_cols, figsize=(7 * n_cols, 5))
     fig.suptitle(out_path.parent.name)
 
+    # --- Panel (a): train vs val loss (pixel L1) ---
+    ax = axes[0]
     if is_gan:
-        gi, gv = _series("train/g_loss")
-        di, dv = _series("train/d_loss")
-        ax1.plot(gi, gv, label="G loss", color="tab:blue", alpha=0.7, linewidth=0.8)
-        ax1.plot(di, dv, label="D loss", color="tab:orange", alpha=0.7, linewidth=0.8)
-        ax1.set_ylabel("Loss")
+        ti, tv = _series("train/pixel_loss")
+        vi, vv = _series("val/loss")
+        ax.set_title("(a) Pixel loss (train vs val)")
     else:
         ti, tv = _series("train/loss")
         vi, vv = _series("val/loss")
-        ax1.plot(ti, tv, label="Train loss", color="tab:blue", alpha=0.7, linewidth=0.8)
-        if vi:
-            ax1.plot(vi, vv, label="Val loss", color="tab:orange", linewidth=1.5)
-        ax1.set_ylabel("L1 Loss")
+        ax.set_title("(a) Train vs Val loss")
+    ax.plot(ti, tv, label="Train", color="tab:blue", alpha=0.7, linewidth=0.8)
+    if vi:
+        ax.plot(vi, vv, label="Val", color="tab:orange", linewidth=1.5, marker="o", markersize=3)
+    ax.set_xlabel("Iteration")
+    ax.set_ylabel("L1 Loss")
+    ax.legend(loc="upper right")
+    ax.grid(True, alpha=0.25)
 
-    ax1.set_xlabel("Iteration")
-    ax1.legend(loc="upper right")
-
+    # --- Panel (b): validation PSNR ---
+    ax = axes[1]
     pi, pv = _series("val/psnr")
     if pi:
-        ax2.plot(pi, pv, color="tab:green", linewidth=2)
-    ax2.set_xlabel("Iteration")
-    ax2.set_ylabel("PSNR (dB)")
-    ax2.set_title("Val PSNR")
+        ax.plot(pi, pv, color="tab:green", linewidth=2, marker="o", markersize=3)
+    ax.set_xlabel("Iteration")
+    ax.set_ylabel("PSNR (dB)")
+    ax.set_title("(b) Val PSNR")
+    ax.grid(True, alpha=0.25)
+
+    # --- Panel (c): GAN adversarial G / D loss (phase 2 only) ---
+    if is_gan:
+        ax = axes[2]
+        gi, gv = _series("train/g_loss")
+        di, dv = _series("train/d_loss")
+        if di:
+            adv_start = min(di)
+            # Restrict G loss to the adversarial phase so it's on a comparable
+            # scale to D (in phase 1, train/g_loss is just the pixel L1).
+            g_adv = [(s, v) for s, v in zip(gi, gv) if s >= adv_start]
+            if g_adv:
+                gs, gvv = zip(*g_adv)
+                ax.plot(gs, gvv, label="G loss (total)", color="tab:blue", alpha=0.8, linewidth=0.8)
+            ax.plot(di, dv, label="D loss", color="tab:red", alpha=0.8, linewidth=0.8)
+            ax.legend(loc="upper right")
+        else:
+            ax.text(0.5, 0.5, "no adversarial phase\n(pre-training only)",
+                    ha="center", va="center", transform=ax.transAxes)
+        ax.set_xlabel("Iteration")
+        ax.set_ylabel("Loss")
+        ax.set_title("(c) Adversarial G / D loss")
+        ax.grid(True, alpha=0.25)
 
     fig.tight_layout()
     fig.savefig(out_path, dpi=120)
@@ -659,7 +692,7 @@ def main():
     log_dir = Path(cfg["output"]["logs"])
     is_gan = cfg["model"]["name"] == "gan"
     if is_gan:
-        _log_fields = ["train/g_loss", "train/d_loss", "train/g_lr", "val/loss", "val/psnr", "val/ssim"]
+        _log_fields = ["train/pixel_loss", "train/g_loss", "train/d_loss", "train/g_lr", "val/loss", "val/psnr", "val/ssim"]
     else:
         _log_fields = ["train/loss", "val/loss", "val/psnr", "val/ssim"]
     logger = Logger(log_dir, fields=_log_fields)
