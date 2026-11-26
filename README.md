@@ -135,7 +135,7 @@ Each run folder `runs/<model>/<name>/` contains:
 
 `sweep.py` launches `train.py` once per value of a hyperparameter (sequentially),
 each into its own `runs/<model>/sweep_<param>_<value>/` folder. The x8 configs are
-currently at **PILOT size** (`total_iters: 2000`); restore the full values (see the
+currently at **PILOT size** (`total_iters: 1000`); restore the full values (see the
 `# PILOT — finals:` comments in each config) before training finals.
 
 **Deep Unfolding**

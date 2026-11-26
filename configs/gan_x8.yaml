@@ -9,17 +9,17 @@ training:
   seed: 42
   batch_size: 8
   num_workers: 4
-  total_iters: 2000        # PILOT size — finals: 100000
-  pretrain_iters: 1400     # PILOT (70%) — finals: 70000. Phase 1: pixel-only pre-training (Ledig et al. §3.4)
+  total_iters: 1000        # PILOT size — finals: 100000
+  pretrain_iters: 700      # PILOT (70%) — finals: 70000. Phase 1: pixel-only pre-training (Ledig et al. §3.4)
   g_learning_rate: 0.0001
   d_learning_rate: 0.0001
   lr_scheduler:
     type: "step"
-    step: 1000             # PILOT — finals: 50000
+    step: 500              # PILOT — finals: 50000
     gamma: 0.5
-  log_every: 20            # PILOT — finals: 100
-  val_every: 200           # PILOT — finals: 5000
-  save_every: 500          # PILOT — finals: 10000
+  log_every: 10            # PILOT — finals: 100
+  val_every: 100           # PILOT — finals: 5000
+  save_every: 250          # PILOT — finals: 10000
   resume: null
   mixed_precision: true
 
