@@ -1,0 +1,33 @@
+# SwinIR-M classical SR (x8) — OFFICIAL pretrained weights, INFERENCE ONLY.
+#
+# 1. Download the official checkpoint (57 MB) from the SwinIR releases:
+#      001_classicalSR_DIV2K_s48w8_SwinIR-M_x8.pth
+#    (trained on DIV2K train; our test set = DIV2K valid, so no leakage).
+# 2. Evaluate:
+#      python scripts/evaluate.py --config configs/swinir_x8.yaml \
+#        --checkpoint checkpoints/swinir_x8/001_classicalSR_DIV2K_s48w8_SwinIR-M_x8.pth \
+#        --condition x8
+#
+# The model section below MUST match the released checkpoint exactly (SwinIR-M
+# classical config, img_size=48, window=8) so the weights load with strict=True.
+
+dataset:
+  root: "data"
+  scale: 8
+
+model:
+  name: "swinir"
+  scale: 8
+  img_size: 48            # training_patch_size of the s48 checkpoint (buffer shapes)
+  window_size: 8
+  img_range: 1.0
+  embed_dim: 180
+  depths: [6, 6, 6, 6, 6, 6]
+  num_heads: [6, 6, 6, 6, 6, 6]
+  mlp_ratio: 2.0
+  upsampler: "pixelshuffle"
+  resi_connection: "1conv"
+
+output:
+  checkpoints: "checkpoints/swinir_x8"
+  logs: "logs/swinir_x8"

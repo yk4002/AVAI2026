@@ -1,0 +1,54 @@
+# SwinIR-M classical SR (x16) — FINETUNED from the official x8 weights.
+#
+# No official x16 model exists, so we warm-start from the x8 checkpoint: the whole
+# body (conv_first, 6 RSTBs, conv_after_body, conv_before_upsample, conv_last) and
+# the first three upsample stages transfer; only the 4th upsample stage (the extra
+# x2 needed for x16) is randomly initialised, then finetuned.
+#
+# PREREQUISITES:
+#   1. python scripts/prepare_x16_lr.py        # make the x16 LR images
+#   2. download the x8 weights and point model.init_from at them (below)
+# RUN:
+#   python scripts/train.py --config configs/swinir_x16.yaml --name finetune_x16
+
+dataset:
+  root: "data"
+  scale: 16
+  patch_size: 256        # HR patch; LR = 256/16 = 16 (divisible by window 8)
+  patches_per_epoch: 4000
+
+model:
+  name: "swinir"
+  scale: 16
+  img_size: 48           # keep 48 so buffers match the x8 weights on warm-start
+  window_size: 8
+  img_range: 1.0
+  embed_dim: 180
+  depths: [6, 6, 6, 6, 6, 6]
+  num_heads: [6, 6, 6, 6, 6, 6]
+  mlp_ratio: 2.0
+  upsampler: "pixelshuffle"
+  resi_connection: "1conv"
+  # x8 weights to warm-start from (partial load; only the extra upsample stage is fresh):
+  init_from: "checkpoints/swinir_x8/001_classicalSR_DIV2K_s48w8_SwinIR-M_x8.pth"
+
+training:
+  device: "cuda"
+  seed: 42
+  batch_size: 4
+  num_workers: 4
+  total_iters: 20000          # finetuning from a strong init converges fast
+  learning_rate: 0.0001       # low LR for finetuning a pretrained model
+  lr_scheduler:
+    type: "step"
+    step_fraction: 0.5         # halve LR at the midpoint; scales with --total_iters
+    gamma: 0.5
+  log_every: 100
+  val_every: 1000
+  save_every: 5000
+  resume: null
+  mixed_precision: false       # SwinIR trains in fp32
+
+output:
+  checkpoints: "checkpoints/swinir_x16"
+  logs: "logs/swinir_x16"
