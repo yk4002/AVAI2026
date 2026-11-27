@@ -12,6 +12,36 @@ from src.utils.image import pad_to_multiple, crop_back
 
 
 # ---------------------------------------------------------------------------
+# Stochastic depth (DropPath)
+# ---------------------------------------------------------------------------
+
+def _drop_path(x: torch.Tensor, drop_prob: float, training: bool) -> torch.Tensor:
+    """Per-sample drop of the residual branch (stochastic depth)."""
+    if drop_prob == 0.0 or not training:
+        return x
+    keep_prob = 1.0 - drop_prob
+    shape = (x.shape[0],) + (1,) * (x.ndim - 1)  # broadcast over all but batch
+    mask = keep_prob + torch.rand(shape, dtype=x.dtype, device=x.device)
+    mask.floor_()
+    return x.div(keep_prob) * mask
+
+
+class DropPath(nn.Module):
+    """Stochastic depth: randomly zeroes a residual branch per sample in training.
+
+    REF: Huang et al., "Deep Networks with Stochastic Depth", ECCV 2016;
+    used throughout SwinIR with a linearly increasing rate across layers.
+    """
+
+    def __init__(self, drop_prob: float = 0.0) -> None:
+        super().__init__()
+        self.drop_prob = drop_prob
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return _drop_path(x, self.drop_prob, self.training)
+
+
+# ---------------------------------------------------------------------------
 # Window helpers
 # ---------------------------------------------------------------------------
 
@@ -118,6 +148,7 @@ class TransformerBlock(nn.Module):
         window_size: int = 8,
         shift_size: int = 0,
         mlp_ratio: float = 2.0,
+        drop_path: float = 0.0,
     ) -> None:
         super().__init__()
         self.ws = window_size
@@ -130,6 +161,7 @@ class TransformerBlock(nn.Module):
             nn.GELU(),
             nn.Linear(int(dim * mlp_ratio), dim),
         )
+        self.drop_path = DropPath(drop_path) if drop_path > 0.0 else nn.Identity()
 
     def forward(self, x: torch.Tensor, H: int, W: int) -> torch.Tensor:
         B, N, C = x.shape
@@ -152,8 +184,8 @@ class TransformerBlock(nn.Module):
         if shift > 0:
             x = torch.roll(x, shifts=(shift, shift), dims=(1, 2))
 
-        x = x.view(B, N, C) + shortcut
-        return x + self.ffn(self.norm2(x))
+        x = shortcut + self.drop_path(x.view(B, N, C))
+        return x + self.drop_path(self.ffn(self.norm2(x)))
 
 
 # ---------------------------------------------------------------------------
@@ -173,8 +205,11 @@ class RSTB(nn.Module):
         n_heads: int,
         window_size: int,
         mlp_ratio: float,
+        drop_paths: list | None = None,
     ) -> None:
         super().__init__()
+        if drop_paths is None:
+            drop_paths = [0.0] * depth
         self.blocks = nn.ModuleList([
             TransformerBlock(
                 dim=dim,
@@ -182,6 +217,7 @@ class RSTB(nn.Module):
                 window_size=window_size,
                 shift_size=0 if i % 2 == 0 else window_size // 2,
                 mlp_ratio=mlp_ratio,
+                drop_path=drop_paths[i],
             )
             for i in range(depth)
         ])
@@ -212,17 +248,22 @@ class SRTransformer(nn.Module):
         window_size: Local attention window side length in pixels.
         mlp_ratio:   FFN hidden dim = dim * mlp_ratio.
         scale:       Upscaling factor (8 or 16).
+        drop_path_rate: Max stochastic-depth rate; increases linearly over layers.
+
+    Defaults match SwinIR-light (dim 60, 4 RSTBs x depth 6, 6 heads, window 8,
+    mlp_ratio 2), with a bicubic global residual + zero-init head for ×8/×16.
     """
 
     def __init__(
         self,
         dim: int = 60,
-        n_blocks: int = 6,
-        depth: int = 2,
-        n_heads: int = 4,
+        n_blocks: int = 4,
+        depth: int = 6,
+        n_heads: int = 6,
         window_size: int = 8,
         mlp_ratio: float = 2.0,
         scale: int = 8,
+        drop_path_rate: float = 0.1,
     ) -> None:
         super().__init__()
         self._scale = scale
@@ -230,19 +271,35 @@ class SRTransformer(nn.Module):
         self._n_ups = {8: 3, 16: 4}[scale]
 
         self.patch_embed = nn.Conv2d(3, dim, 3, 1, 1)
+        self.norm_embed = nn.LayerNorm(dim)  # patch_norm (SwinIR default)
+
+        # Stochastic-depth decay rule: drop rate increases linearly across layers.
+        dpr = [x.item() for x in torch.linspace(0, drop_path_rate, n_blocks * depth)]
         self.rstbs = nn.ModuleList([
-            RSTB(dim=dim, depth=depth, n_heads=n_heads, window_size=window_size, mlp_ratio=mlp_ratio)
-            for _ in range(n_blocks)
+            RSTB(
+                dim=dim, depth=depth, n_heads=n_heads,
+                window_size=window_size, mlp_ratio=mlp_ratio,
+                drop_paths=dpr[i * depth : (i + 1) * depth],
+            )
+            for i in range(n_blocks)
         ])
         self.norm = nn.LayerNorm(dim)
         self.conv_after = nn.Conv2d(dim, dim, 3, 1, 1)
 
+        # Reconstruction head (SwinIR 'pixelshuffle'): project to a dedicated
+        # feature width with a LeakyReLU, upsample ×2 per step, then map to RGB.
+        # conv_out is zero-init so the model starts at the bicubic baseline.
+        num_feat = 64
+        self.conv_before_upsample = nn.Sequential(
+            nn.Conv2d(dim, num_feat, 3, 1, 1),
+            nn.LeakyReLU(negative_slope=0.2, inplace=True),
+        )
         ups = []
         for _ in range(self._n_ups):
-            ups += [nn.Conv2d(dim, dim * 4, 3, 1, 1), nn.PixelShuffle(2)]
+            ups += [nn.Conv2d(num_feat, num_feat * 4, 3, 1, 1), nn.PixelShuffle(2)]
         self.upsample = nn.Sequential(*ups)
 
-        self.conv_out = nn.Conv2d(dim, 3, 3, 1, 1)
+        self.conv_out = nn.Conv2d(num_feat, 3, 3, 1, 1)
 
         def _init_weights(m):
             if isinstance(m, nn.Linear):
@@ -262,12 +319,13 @@ class SRTransformer(nn.Module):
     def from_config(cls, cfg: dict) -> "SRTransformer":
         return cls(
             dim=cfg.get("dim", 60),
-            n_blocks=cfg.get("n_blocks", 6),
-            depth=cfg.get("depth", 2),
-            n_heads=cfg.get("n_heads", 4),
+            n_blocks=cfg.get("n_blocks", 4),
+            depth=cfg.get("depth", 6),
+            n_heads=cfg.get("n_heads", 6),
             window_size=cfg.get("window_size", 8),
             mlp_ratio=cfg.get("mlp_ratio", 2.0),
             scale=cfg.get("scale", 8),
+            drop_path_rate=cfg.get("drop_path_rate", 0.1),
         )
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
@@ -277,11 +335,13 @@ class SRTransformer(nn.Module):
 
         feat_embed = self.patch_embed(x)
         feat = feat_embed.flatten(2).transpose(1, 2)
+        feat = self.norm_embed(feat)  # patch_norm
         for rstb in self.rstbs:
             feat = rstb(feat, H, W)
         feat = self.norm(feat).transpose(1, 2).view(B, -1, H, W)
         feat = self.conv_after(feat) + feat_embed
 
+        feat = self.conv_before_upsample(feat)
         feat = self.upsample(feat)
         return self.conv_out(feat) + x_up
 

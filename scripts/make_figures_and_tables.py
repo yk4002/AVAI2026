@@ -49,11 +49,12 @@ METHOD_LABELS = {
     "gan":            "GAN",
     "transformer":    "Transformer",
 }
+# Okabe–Ito colourblind-safe palette (one stable colour per method).
 COLORS = {
-    "bicubic":        "#9E9E9E",
-    "deep_unfolding": "#2196F3",
-    "gan":            "#F44336",
-    "transformer":    "#4CAF50",
+    "bicubic":        "#7F7F7F",  # neutral grey (reference baseline)
+    "deep_unfolding": "#0072B2",  # blue
+    "gan":            "#D55E00",  # vermillion
+    "transformer":    "#009E73",  # green
 }
 
 METRICS = ["psnr", "ssim", "lpips"]
@@ -84,24 +85,66 @@ def _fmt(value: float, metric: str) -> str:
 
 
 def _plot_save(fig: plt.Figure, path: Path) -> None:
-    """Save a figure at report-quality DPI and close it."""
-    fig.savefig(path, dpi=150, bbox_inches="tight")
+    """Save a figure as a 300-dpi PNG and a vector PDF, then close it.
+
+    The PDF is the version to embed in a LaTeX report (scales losslessly);
+    the PNG is a convenient preview.
+    """
+    fig.savefig(path, dpi=300, bbox_inches="tight")
+    pdf_path = path.with_suffix(".pdf")
+    fig.savefig(pdf_path, bbox_inches="tight")
     plt.close(fig)
-    print(f"  Saved → {path}")
+    print(f"  Saved → {path.name}  (+ {pdf_path.name})")
 
 
 def style() -> None:
-    """Apply a clean, report-ready style to all subsequent figures."""
+    """Apply a clean, publication-ready Matplotlib style to all figures.
+
+    Serif typography (DejaVu Serif is bundled with Matplotlib, so this is
+    reproducible on any machine) matches a LaTeX article; de-cluttered spines,
+    light grids behind the data, and consistent line/marker weights.
+    """
     plt.rcParams.update({
-        "font.size":        10,
-        "axes.titlesize":   11,
-        "axes.labelsize":   10,
-        "xtick.labelsize":  9,
-        "ytick.labelsize":  9,
-        "legend.fontsize":  8,
-        "figure.dpi":       100,
-        "axes.spines.top":  False,
+        # --- Typography (serif, to sit well in a LaTeX document) ---
+        "font.family":       "serif",
+        "font.serif":        ["DejaVu Serif", "Times New Roman", "Times"],
+        "mathtext.fontset":  "dejavuserif",
+        "font.size":         10,
+        "axes.titlesize":    11,
+        "axes.titleweight":  "normal",
+        "axes.labelsize":    10,
+        "xtick.labelsize":   9,
+        "ytick.labelsize":   9,
+        "legend.fontsize":   8.5,
+        "figure.titlesize":  13,
+        "figure.titleweight": "bold",
+        # --- Figure / export ---
+        "figure.dpi":        150,
+        "savefig.dpi":       300,
+        "savefig.bbox":      "tight",
+        "figure.facecolor":  "white",
+        "savefig.facecolor": "white",
+        "pdf.fonttype":      42,    # embed TrueType (editable text in the PDF)
+        "ps.fonttype":       42,
+        # --- Spines & ticks ---
+        "axes.spines.top":   False,
         "axes.spines.right": False,
+        "axes.linewidth":    0.8,
+        "axes.edgecolor":    "#333333",
+        "xtick.direction":   "out",
+        "ytick.direction":   "out",
+        "xtick.major.width": 0.8,
+        "ytick.major.width": 0.8,
+        # --- Grid (light, behind the data) ---
+        "grid.color":        "#C0C0C0",
+        "grid.linewidth":    0.6,
+        "grid.alpha":        0.4,
+        "axes.axisbelow":    True,
+        # --- Lines & legend ---
+        "lines.linewidth":   1.6,
+        "lines.markersize":  4,
+        "legend.frameon":    False,
+        "legend.handlelength": 1.6,
     })
 
 
@@ -321,7 +364,11 @@ def plot_4_1_comparison(summary: dict, methods: list, out_dir: Path) -> None:
 # ---------------------------------------------------------------------------
 
 def plot_4_1_training_curves(log_dir: Path, methods: list, out_dir: Path) -> None:
-    """Two figures: generalisation gap (train+val loss) and val PSNR convergence.
+    """Two panels: training loss and validation PSNR convergence.
+
+    The 25-image validation set exists only for checkpoint selection (best.pth
+    by val PSNR), so we plot val PSNR but not val loss — a train-vs-val loss
+    gap would over-interpret such a small sample.
 
     For GAN a separate figure shows generator and discriminator loss.
 
@@ -340,7 +387,6 @@ def plot_4_1_training_curves(log_dir: Path, methods: list, out_dir: Path) -> Non
         print("  [SKIP] 4_1_training_curves — no training logs found.")
         return
 
-    has_val_loss = any(len(d["val_loss"]) > 1 for d in logs.values())
     has_val_psnr = any(len(d["val_steps"]) > 1 for d in logs.values())
     n_cols = 1 + int(has_val_psnr)
 
@@ -349,22 +395,17 @@ def plot_4_1_training_curves(log_dir: Path, methods: list, out_dir: Path) -> Non
         axes = [axes]
     fig.suptitle("Training Curves (x8)", fontweight="bold")
 
-    # --- (a) Generalisation gap: train loss + val loss on same axis ---
+    # --- (a) Training loss ---
     ax_loss = axes[0]
     for m, d in logs.items():
         if d["train_steps"]:
             ax_loss.plot(d["train_steps"], d["train_loss"],
-                         label=f"{METHOD_LABELS[m]} train",
-                         color=COLORS[m], linewidth=1.0, alpha=0.85)
-        if has_val_loss and len(d["val_loss"]) > 1:
-            ax_loss.plot(d["val_steps"], d["val_loss"],
-                         label=f"{METHOD_LABELS[m]} val",
-                         color=COLORS[m], linewidth=1.5, linestyle="--",
-                         marker="o", markersize=3, alpha=0.9)
+                         label=METHOD_LABELS[m],
+                         color=COLORS[m], linewidth=1.2, alpha=0.9)
     ax_loss.set_xlabel("Iteration")
     ax_loss.set_ylabel("L1 Loss")
-    ax_loss.set_title("(a) Train vs Val Loss (generalisation gap)")
-    ax_loss.legend(fontsize=7)
+    ax_loss.set_title("(a) Training Loss")
+    ax_loss.legend(fontsize=8)
     ax_loss.grid(True, alpha=0.25)
     ax_loss.yaxis.set_major_formatter(mticker.FormatStrFormatter("%.3f"))
 
@@ -396,25 +437,20 @@ def plot_4_1_training_curves(log_dir: Path, methods: list, out_dir: Path) -> Non
     for m, d in gan_logs.items():
         if d["train_steps"]:
             ax_g.plot(d["train_steps"], d["train_loss"],
-                      label=f"{METHOD_LABELS[m]} G (train)",
-                      color=COLORS[m], linewidth=1.0, alpha=0.85)
-        if len(d["val_loss"]) > 1:
-            ax_g.plot(d["val_steps"], d["val_loss"],
-                      label=f"{METHOD_LABELS[m]} G (val pixel)",
-                      color=COLORS[m], linewidth=1.5, linestyle="--",
-                      marker="o", markersize=3, alpha=0.9)
+                      label=METHOD_LABELS[m],
+                      color=COLORS[m], linewidth=1.2, alpha=0.9)
         if d.get("d_loss"):
             valid = [(s, v) for s, v in zip(d["train_steps"], d["d_loss"])
                      if not np.isnan(v)]
             if valid:
                 ss, vs = zip(*valid)
                 ax_d.plot(ss, vs, label=METHOD_LABELS[m],
-                          color=COLORS[m], linewidth=1.0, alpha=0.85)
+                          color=COLORS[m], linewidth=1.2, alpha=0.9)
 
     ax_g.set_xlabel("Iteration")
     ax_g.set_ylabel("Loss")
-    ax_g.set_title("(a) Generator Loss (train=combined, val=pixel L1)")
-    ax_g.legend(fontsize=7)
+    ax_g.set_title("(a) Generator Loss")
+    ax_g.legend(fontsize=8)
     ax_g.grid(True, alpha=0.25)
 
     ax_d.set_xlabel("Iteration")
@@ -463,7 +499,7 @@ def plot_4_2_noise(summary: dict, methods: list, out_dir: Path) -> None:
                         color=COLORS[m], linewidth=1.8, markersize=5, zorder=3)
                 plotted_any = True
 
-        ax.set_xlabel("Noise level σ (on [0, 255] scale)")
+        ax.set_xlabel(r"Noise level $\sigma$ (on [0, 255] scale)")
         ax.set_ylabel(METRIC_LABELS[metric])
         ax.set_title(METRIC_LABELS[metric])
         ax.set_xticks(NOISE_SIGMAS)
@@ -490,8 +526,8 @@ def plot_4_3_downscaling(summary: dict, methods: list, out_dir: Path) -> None:
     fig, axes = plt.subplots(1, 3, figsize=(14, 4.5))
     fig.suptitle("Experiment C — Impact of Further Downscaling (x8 vs x16)", fontweight="bold")
 
-    x8_color  = "#42A5F5"  # lighter blue
-    x16_color = "#FF8A65"  # orange
+    x8_color  = "#4C72B0"  # muted blue
+    x16_color = "#DD8452"  # muted orange
 
     for ax, metric in zip(axes, METRICS):
         x8_vals  = [summary.get((m, "x8"), {}).get(metric, float("nan")) for m in methods]
@@ -616,9 +652,19 @@ def plot_qualitative(
             for col, panel in enumerate([lr_p, sr_p, hr_p]):
                 ax = axes[row][col]
                 ax.imshow(np.array(panel))
-                ax.axis("off")
-            axes[row][0].set_ylabel(label, fontsize=9, rotation=0,
-                                    labelpad=60, va="center")
+                # Keep a thin frame around each panel but no ticks. (axis("off")
+                # would also hide the row labels below, so set ticks off instead.)
+                ax.set_xticks([])
+                ax.set_yticks([])
+                for spine in ax.spines.values():
+                    spine.set_edgecolor("#CCCCCC")
+                    spine.set_linewidth(0.6)
+            # Method name as a vertical label to the left of the first column.
+            axes[row][0].text(
+                -0.06, 0.5, label, transform=axes[row][0].transAxes,
+                rotation=90, ha="center", va="center",
+                fontsize=9, fontweight="bold",
+            )
 
         plt.tight_layout()
         _plot_save(fig, out_dir / f"qualitative_{cond}.png")

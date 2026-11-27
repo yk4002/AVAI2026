@@ -197,11 +197,18 @@ def evaluate(
             writer.writeheader()
             writer.writerows(rows)
 
-        # Print mean metrics
+        # Print mean metrics and save them alongside the CSV.
+        summary_lines = []
         for key in ("psnr", "ssim", "lpips"):
             vals = [r[key] for r in rows if key in r]
             if vals:
-                print(f"  Mean {key.upper()}: {sum(vals)/len(vals):.4f}")
+                line = f"Mean {key.upper()}: {sum(vals)/len(vals):.4f}"
+                print(f"  {line}")
+                summary_lines.append(line)
+        summary_path = output_dir / "results_summary.txt"
+        with open(summary_path, "w") as f:
+            f.write("\n".join(summary_lines) + "\n")
+        print(f"Mean metrics saved to {summary_path}")
 
     print(f"Results saved to {csv_path}")
     return csv_path

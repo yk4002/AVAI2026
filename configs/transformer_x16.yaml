@@ -12,11 +12,12 @@ model:
   name: "transformer"
   scale: 16
   dim: 60
-  n_blocks: 6
-  depth: 2          # Swin Transformer Layers per RSTB (alternates W-MSA / SW-MSA)
-  n_heads: 4
+  n_blocks: 4       # number of RSTBs (SwinIR-light: depths=[6,6,6,6])
+  depth: 6          # Swin Transformer Layers per RSTB (alternates W-MSA / SW-MSA)
+  n_heads: 6
   window_size: 8
   mlp_ratio: 2.0
+  drop_path_rate: 0.1  # stochastic depth, increases linearly over the 24 layers
 
   
 training:

@@ -10,16 +10,16 @@ dataset:
 training:
   device: "cuda"
   seed: 42
-  batch_size: 4
+  batch_size: 8            # SRGAN-scale batch; reduce if OOM (D runs on full HR, 256²)
   num_workers: 4
   total_iters: 20000
   pretrain_iters: 14000   # Phase 1 pixel pre-training (6000 adversarial after). TUNING — finals: 70000 (Ledig et al. §3.4)
   g_learning_rate: 0.0001
   d_learning_rate: 0.0001
-  lr_scheduler:
-    type: "step"
-    step_fraction: 0.5     # halve LR at the midpoint; scales with total_iters (incl. --total_iters)
-    gamma: 0.5
+  # Constant 1e-4 for G and D (SRGAN paper). A single global StepLR would decay G
+  # mid-pre-training while D never decays within budget — an unintended D-favouring
+  # imbalance in the two-phase loop — so no scheduler for the GAN.
+  lr_scheduler: null
   log_every: 100
   val_every: 5000
   save_every: 10000

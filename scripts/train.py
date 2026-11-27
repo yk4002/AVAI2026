@@ -141,7 +141,7 @@ def _validate(
         n += 1
 
         # Optional: save an LR|SR|HR strip for live visual monitoring. Overwrites
-        # each validation so the folder always holds the latest outputs.
+        # each validation so the latest outputs are always there
         if save_dir is not None:
             lr_up = torch.nn.functional.interpolate(
                 lr, size=hr.shape[-2:], mode="bicubic", antialias=True
@@ -173,9 +173,9 @@ def _next_batch(loader_iter, loader):
 
 
 def _resolve_lr_step(sched_cfg: dict, total_iters: int) -> int:
-    """Resolve the StepLR step_size.
+    """Resolve  StepLR step_size.
 
-    Prefer ``step_fraction`` (× total_iters) so the decay point scales with the
+    Prefer ``step_fraction`` (× total_iters) so  decay point scales with the
     budget — including --total_iters overrides — e.g. 0.5 halves the LR at the
     midpoint. Falls back to an absolute ``step`` if ``step_fraction`` is absent.
     """
@@ -202,7 +202,7 @@ def _train_standard(
     scale = int(cfg["dataset"]["scale"])
     use_grad_clip = cfg["model"]["name"] == "transformer"
 
-    #adam optimiser used
+    #adam optimiser
     optimizer = torch.optim.Adam(
         model.parameters(), lr=float(tr_cfg["learning_rate"])
     )
@@ -334,7 +334,7 @@ def _train_standard(
 
 
 # ---------------------------------------------------------------------------
-# Training function for GAN model specifically including discriminator-generator training
+# Training function for GAN  including discriminator-generator training
 # ---------------------------------------------------------------------------
 
 def _train_gan(
@@ -464,13 +464,13 @@ def _train_gan(
                 _save_ckpt(ckpt_dir / "latest.pth")
 
         print(f"\nPhase 1 complete at iter {current_iter} | best PSNR {best_psnr:.3f} dB")
-        # Freeze an end-of-pretraining checkpoint (kept, not overwritten) so you can
+        # Freeze  end-of-pretraining checkpoint (kept, not overwritten) so you can
         # resume adversarial tuning from here repeatedly without redoing pretraining.
         _save_ckpt(ckpt_dir / "pre.pth")
         print(f"  → saved end-of-pretraining checkpoint: {ckpt_dir / 'pre.pth'}")
 
     # ------------------------------------------------------------------
-    # Phase 2: adversarial fine-tuning — discriminator + generator
+    # Phase 2: adversarial training
     # ------------------------------------------------------------------
     pbar.set_description(f"Phase 2 — adversarial fine-tuning ({pretrain_iters}→{total_iters})")
     running_g = running_d = running_pixel = 0.0
@@ -543,6 +543,23 @@ def _save_loss_plot(log_path: Path, out_path: Path, is_gan: bool) -> None:
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
+    
+    plt.rcParams.update({
+        "font.family":       "serif",
+        "font.serif":        ["DejaVu Serif", "Times New Roman", "Times"],
+        "mathtext.fontset":  "dejavuserif",
+        "font.size":         10,
+        "axes.titlesize":    11,
+        "axes.labelsize":    10,
+        "axes.spines.top":   False,
+        "axes.spines.right": False,
+        "axes.linewidth":    0.8,
+        "grid.color":        "#C0C0C0",
+        "grid.linewidth":    0.6,
+        "axes.axisbelow":    True,
+        "legend.frameon":    False,
+    })
+
     rows = []
     try:
         with open(log_path) as f:
@@ -562,22 +579,17 @@ def _save_loss_plot(log_path: Path, out_path: Path, is_gan: bool) -> None:
     fig, axes = plt.subplots(1, n_cols, figsize=(7 * n_cols, 5))
     fig.suptitle(out_path.parent.name)
 
-    # --- Panel (a): train vs val loss (pixel L1) ---
+    # --- Panel (a): training loss (pixel L1) ---
     ax = axes[0]
     if is_gan:
         ti, tv = _series("train/pixel_loss")
-        vi, vv = _series("val/loss")
-        ax.set_title("(a) Pixel loss (train vs val)")
+        ax.set_title("(a) Pixel loss (train)")
     else:
         ti, tv = _series("train/loss")
-        vi, vv = _series("val/loss")
-        ax.set_title("(a) Train vs Val loss")
-    ax.plot(ti, tv, label="Train", color="tab:blue", alpha=0.7, linewidth=0.8)
-    if vi:
-        ax.plot(vi, vv, label="Val", color="tab:orange", linewidth=1.5, marker="o", markersize=3)
+        ax.set_title("(a) Train loss")
+    ax.plot(ti, tv, color="tab:blue", alpha=0.7, linewidth=0.8)
     ax.set_xlabel("Iteration")
     ax.set_ylabel("L1 Loss")
-    ax.legend(loc="upper right")
     ax.grid(True, alpha=0.25)
 
     # --- Panel (b): validation PSNR ---
@@ -590,7 +602,7 @@ def _save_loss_plot(log_path: Path, out_path: Path, is_gan: bool) -> None:
     ax.set_title("(b) Val PSNR")
     ax.grid(True, alpha=0.25)
 
-    # --- Panel (c): GAN validation LPIPS (lower = better) ---
+    # --- Panel (c): GAN validation LPIPS (lower = better) (maybe dont need this?)
     if is_gan:
         ax = axes[2]
         li, lv = _series("val/lpips")
@@ -628,7 +640,7 @@ def _save_loss_plot(log_path: Path, out_path: Path, is_gan: bool) -> None:
         ax.grid(True, alpha=0.25)
 
     fig.tight_layout()
-    fig.savefig(out_path, dpi=120)
+    fig.savefig(out_path, dpi=150, bbox_inches="tight")
     plt.close(fig)
     print(f"  → loss plot saved to {out_path}")
 
@@ -663,6 +675,7 @@ def _parse_args():
     return p.parse_args()
 
 
+#might remove towards the end
 def _apply_overrides(cfg: dict, args) -> list:
     """Apply CLI hyperparameter overrides to *cfg* in place.
 
