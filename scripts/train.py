@@ -464,6 +464,10 @@ def _train_gan(
                 _save_ckpt(ckpt_dir / "latest.pth")
 
         print(f"\nPhase 1 complete at iter {current_iter} | best PSNR {best_psnr:.3f} dB")
+        # Freeze an end-of-pretraining checkpoint (kept, not overwritten) so you can
+        # resume adversarial tuning from here repeatedly without redoing pretraining.
+        _save_ckpt(ckpt_dir / "pre.pth")
+        print(f"  → saved end-of-pretraining checkpoint: {ckpt_dir / 'pre.pth'}")
 
     # ------------------------------------------------------------------
     # Phase 2: adversarial fine-tuning — discriminator + generator
