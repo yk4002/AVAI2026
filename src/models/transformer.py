@@ -251,7 +251,9 @@ class SRTransformer(nn.Module):
         drop_path_rate: Max stochastic-depth rate; increases linearly over layers.
 
     Defaults match SwinIR-light (dim 60, 4 RSTBs x depth 6, 6 heads, window 8,
-    mlp_ratio 2), with a bicubic global residual + zero-init head for ×8/×16.
+    mlp_ratio 2). CURRENTLY RUNNING OPTION B: literal SwinIR mean-subtraction
+    normalisation. The Option A lines (bicubic global residual + zero-init head,
+    starts at bicubic) are commented out in __init__ and forward for easy reversal.
     """
 
     def __init__(
@@ -301,6 +303,12 @@ class SRTransformer(nn.Module):
 
         self.conv_out = nn.Conv2d(num_feat, 3, 3, 1, 1)
 
+        # === Option B (literal SwinIR normalisation) ===
+        # Subtract a fixed RGB mean on input and add it back on output, in place of
+        # the bicubic residual. img_range=1.0 since images are already in [0, 1].
+        self.img_range = 1.0
+        self.register_buffer("mean", torch.tensor([0.4488, 0.4371, 0.4040]).view(1, 3, 1, 1))
+
         def _init_weights(m):
             if isinstance(m, nn.Linear):
                 nn.init.trunc_normal_(m.weight, std=0.02)
@@ -310,10 +318,11 @@ class SRTransformer(nn.Module):
                 nn.init.constant_(m.bias, 0)
                 nn.init.constant_(m.weight, 1.0)
         self.apply(_init_weights)
-        # Zero-init the final projection so the model starts at bicubic baseline.
-        # Residual learning then improves from there rather than fighting random noise.
-        nn.init.zeros_(self.conv_out.weight)
-        nn.init.zeros_(self.conv_out.bias)
+        # === Option A (bicubic start) — COMMENTED OUT for the Option B experiment ===
+        # Zero-init the final projection so the model starts at the bicubic baseline.
+        # To revert: uncomment these two lines AND restore the Option A lines in forward().
+        # nn.init.zeros_(self.conv_out.weight)
+        # nn.init.zeros_(self.conv_out.bias)
 
     @classmethod
     def from_config(cls, cfg: dict) -> "SRTransformer":
@@ -331,7 +340,12 @@ class SRTransformer(nn.Module):
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         B, C, H, W = x.shape
 
-        x_up = F.interpolate(x, scale_factor=self._scale, mode="bicubic", align_corners=False)
+        # === Option A (bicubic start) — COMMENTED OUT for the Option B experiment ===
+        # x_up = F.interpolate(x, scale_factor=self._scale, mode="bicubic", align_corners=False)
+
+        # === Option B (literal SwinIR): mean-subtraction normalisation ===
+        self.mean = self.mean.type_as(x)
+        x = (x - self.mean) * self.img_range
 
         feat_embed = self.patch_embed(x)
         feat = feat_embed.flatten(2).transpose(1, 2)
@@ -343,7 +357,10 @@ class SRTransformer(nn.Module):
 
         feat = self.conv_before_upsample(feat)
         feat = self.upsample(feat)
-        return self.conv_out(feat) + x_up
+        # === Option A (bicubic start) — COMMENTED OUT; revert to this to restore ===
+        # return self.conv_out(feat) + x_up
+        # === Option B (literal SwinIR): de-normalise (add the mean back) ===
+        return self.conv_out(feat) / self.img_range + self.mean
 
     @torch.no_grad()
     def infer(self, lr: torch.Tensor, scale: int) -> torch.Tensor:
