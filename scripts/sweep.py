@@ -42,6 +42,9 @@ def _parse_args():
                    help="Override total_iters for every run (use a short budget for pilots).")
     p.add_argument("--name_prefix", default=None,
                    help="Run-name prefix (default: sweep_<param-leaf>).")
+    p.add_argument("--save_val_images", action="store_true",
+                   help="Pass --save_val_images to each run (save val LR|SR|HR strips "
+                        "each validation; useful for monitoring GAN runs).")
     p.add_argument("--dry_run", action="store_true",
                    help="Print the commands without running them.")
     return p.parse_args()
@@ -66,6 +69,8 @@ def main():
             cmd += ["--set", f"{args.param}={val}"]
         if args.total_iters is not None:
             cmd += ["--total_iters", str(args.total_iters)]
+        if args.save_val_images:
+            cmd += ["--save_val_images"]
 
         print("\n" + "=" * 72)
         print(f"RUN {name}:  " + " ".join(cmd))

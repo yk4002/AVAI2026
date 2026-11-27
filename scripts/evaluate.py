@@ -24,7 +24,7 @@ from tqdm import tqdm
 
 from src.models import build_model
 from src.utils.checkpoint import load_checkpoint
-from src.utils.image import tensor_to_bgr, write_image_bgr
+from src.utils.image import tensor_to_bgr, write_image_bgr, make_strip
 from src.data.div2k import DIV2KDataset
 from src.data.degradation import add_gaussian_noise
 from src.metrics.evaluate import ReferenceMetrics
@@ -90,31 +90,8 @@ def _apply_condition(
     )
 
 
-# ---------------------------------------------------------------------------
-# Strip builder
-# ---------------------------------------------------------------------------
-
-def _make_strip(lr_bgr: np.ndarray, sr_bgr: np.ndarray, hr_bgr: np.ndarray) -> np.ndarray:
-    """Stack LR | SR | HR side-by-side with labels and a border."""
-    panels = [(lr_bgr, "LR"), (sr_bgr, "SR"), (hr_bgr, "HR")]
-    h = lr_bgr.shape[0]
-    bar_h = max(28, h // 15)
-    font = cv2.FONT_HERSHEY_SIMPLEX
-    font_scale = bar_h / 36.0
-    thickness = max(1, bar_h // 18)
-
-    labelled = []
-    for img, label in panels:
-        bar = np.full((bar_h, img.shape[1], 3), 40, dtype=np.uint8)
-        (tw, th), _ = cv2.getTextSize(label, font, font_scale, thickness)
-        tx = (img.shape[1] - tw) // 2
-        ty = (bar_h + th) // 2
-        cv2.putText(bar, label, (tx, ty), font, font_scale, (255, 255, 255), thickness, cv2.LINE_AA)
-        labelled.append(np.concatenate([bar, img], axis=0))
-
-    strip = np.concatenate(labelled, axis=1)
-    b = 4
-    return np.pad(strip, ((b, b), (b, b), (0, 0)), constant_values=200)
+# make_strip now lives in src/utils/image.py so train.py can reuse it without
+# importing this module (which pulls in lpips/torchmetrics).
 
 
 # ---------------------------------------------------------------------------
@@ -209,7 +186,7 @@ def evaluate(
             lr, size=hr.shape[-2:], mode="bicubic", antialias=True
         ).clamp(0.0, 1.0)
         lr_bgr = tensor_to_bgr(lr_up)
-        strip = _make_strip(lr_bgr, sr_bgr, hr_bgr)
+        strip = make_strip(lr_bgr, sr_bgr, hr_bgr)
         write_image_bgr(strip, img_dir / f"{i:04d}_{model_name}_{condition}.png")
 
     # --- Write CSV ---

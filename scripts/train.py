@@ -24,7 +24,7 @@ import yaml
 from src.utils.seed import set_seed
 from src.utils.checkpoint import save_checkpoint, load_checkpoint
 from src.utils.log import Logger
-from src.utils.image import tensor_to_bgr
+from src.utils.image import tensor_to_bgr, write_image_bgr, make_strip
 from src.metrics.evaluate import ReferenceMetrics
 from src.data.div2k import DIV2KDataset
 from src.models import build_model
@@ -104,13 +104,22 @@ def _validate(
     scale: int,
     metrics: ReferenceMetrics,
     criterion=None,
+    save_dir=None,
 ) -> dict:
-    """Run the full validation set and return mean loss (if criterion given), PSNR, and SSIM."""
+    """Run the full validation set and return mean loss (if criterion given), PSNR, and SSIM.
+
+    If *save_dir* is given, also write an LR|SR|HR strip per validation image
+    (overwriting the previous validation's files) for live visual monitoring.
+    """
     model.eval()
     total_loss = total_psnr = total_ssim = 0.0
     n = 0
 
-    for batch in tqdm(valid_loader, desc="Validation", leave=False):
+    if save_dir is not None:
+        save_dir = Path(save_dir)
+        save_dir.mkdir(parents=True, exist_ok=True)
+
+    for i, batch in enumerate(tqdm(valid_loader, desc="Validation", leave=False)):
         lr = batch[0].to(device)
         hr = batch[1].to(device)
 
@@ -126,6 +135,15 @@ def _validate(
         total_psnr += result["psnr"]
         total_ssim += result["ssim"]
         n += 1
+
+        # Optional: save an LR|SR|HR strip for live visual monitoring. Overwrites
+        # each validation so the folder always holds the latest outputs.
+        if save_dir is not None:
+            lr_up = torch.nn.functional.interpolate(
+                lr, size=hr.shape[-2:], mode="bicubic", antialias=True
+            ).clamp(0.0, 1.0)
+            strip = make_strip(tensor_to_bgr(lr_up), sr_bgr, hr_bgr)
+            write_image_bgr(strip, save_dir / f"{i:04d}.png")
 
     model.train() #set back to training mode
 
@@ -159,6 +177,7 @@ def _train_standard(
     cfg: dict,
     device: torch.device,
     logger: Logger,
+    val_save_dir=None,
 ) -> None:
     """Single-optimizer training loop for non-GAN models."""
     tr_cfg = cfg["training"]
@@ -251,7 +270,7 @@ def _train_standard(
 
         #validating
         if current_iter % val_every == 0:
-            val_metrics = _validate(model, valid_loader, device, scale, metrics, criterion)
+            val_metrics = _validate(model, valid_loader, device, scale, metrics, criterion, save_dir=val_save_dir)
             logger.log(current_iter, val_metrics)
 
             #updating the pth file if we find a better one
@@ -307,6 +326,7 @@ def _train_gan(
     cfg: dict,
     device: torch.device,
     logger: Logger,
+    val_save_dir=None,
 ) -> None:
     """Two-phase GAN training: pixel pre-training then adversarial fine-tuning.
     """
@@ -423,7 +443,7 @@ def _train_gan(
                 running_g = running_pixel = 0.0
 
             if current_iter % val_every == 0:
-                val_metrics = _validate(model, valid_loader, device, scale, metrics, criterion=pixel_criterion)
+                val_metrics = _validate(model, valid_loader, device, scale, metrics, criterion=pixel_criterion, save_dir=val_save_dir)
                 logger.log(current_iter, val_metrics)
                 if val_metrics["val/psnr"] > best_psnr:
                     best_psnr = val_metrics["val/psnr"]
@@ -486,7 +506,7 @@ def _train_gan(
             running_g = running_d = running_pixel = 0.0
 
         if current_iter % val_every == 0:
-            val_metrics = _validate(model, valid_loader, device, scale, metrics, criterion=pixel_criterion)
+            val_metrics = _validate(model, valid_loader, device, scale, metrics, criterion=pixel_criterion, save_dir=val_save_dir)
             logger.log(current_iter, val_metrics)
             if val_metrics["val/psnr"] > best_psnr:
                 best_psnr = val_metrics["val/psnr"]
@@ -608,6 +628,10 @@ def _parse_args():
                    help="Override any config value by dotted path, e.g. "
                         "--set model.n_iter=8 --set model.loss_weights.adversarial=0.001 "
                         ". Repeatable. The key must already exist in the config.")
+    p.add_argument("--save_val_images", action="store_true",
+                   help="Save LR|SR|HR strips of the validation images each validation "
+                        "(overwritten each time) to <output>/val_samples/. Useful for "
+                        "visually monitoring GAN quality during training.")
     return p.parse_args()
 
 
@@ -690,6 +714,8 @@ def main():
     set_seed(int(cfg["training"].get("seed", 42))) #reproducibility
 
     log_dir = Path(cfg["output"]["logs"])
+    # Opt-in: overwrite LR|SR|HR strips of the val images each validation.
+    val_save_dir = (log_dir / "val_samples") if args.save_val_images else None
     is_gan = cfg["model"]["name"] == "gan"
     if is_gan:
         _log_fields = ["train/pixel_loss", "train/g_loss", "train/d_loss", "train/g_lr", "val/loss", "val/psnr", "val/ssim"]
@@ -719,9 +745,9 @@ def main():
 
     #train based on which model we have
     if model_name == "gan":
-        _train_gan(model, train_loader, valid_loader, cfg, device, logger)
+        _train_gan(model, train_loader, valid_loader, cfg, device, logger, val_save_dir=val_save_dir)
     else:
-        _train_standard(model, train_loader, valid_loader, cfg, device, logger)
+        _train_standard(model, train_loader, valid_loader, cfg, device, logger, val_save_dir=val_save_dir)
 
     # Generate loss plot into the run directory
     log_csv = Path(cfg["output"]["logs"]) / "train_log.csv"

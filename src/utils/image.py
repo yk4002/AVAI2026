@@ -155,3 +155,34 @@ def crop_back(
         x = x[..., :-bottom, :]
     return x
 
+
+# ---------------------------------------------------------------------------
+# Qualitative strip (LR | SR | HR) for visual inspection
+# ---------------------------------------------------------------------------
+
+def make_strip(lr_bgr: np.ndarray, sr_bgr: np.ndarray, hr_bgr: np.ndarray) -> np.ndarray:
+    """Stack LR | SR | HR side-by-side with labels and a border.
+
+    All three panels must share the same height (the LR panel is expected to be
+    pre-upscaled to the HR size). Returns a single BGR uint8 image.
+    """
+    panels = [(lr_bgr, "LR"), (sr_bgr, "SR"), (hr_bgr, "HR")]
+    h = lr_bgr.shape[0]
+    bar_h = max(28, h // 15)
+    font = cv2.FONT_HERSHEY_SIMPLEX
+    font_scale = bar_h / 36.0
+    thickness = max(1, bar_h // 18)
+
+    labelled = []
+    for img, label in panels:
+        bar = np.full((bar_h, img.shape[1], 3), 40, dtype=np.uint8)
+        (tw, th), _ = cv2.getTextSize(label, font, font_scale, thickness)
+        tx = (img.shape[1] - tw) // 2
+        ty = (bar_h + th) // 2
+        cv2.putText(bar, label, (tx, ty), font, font_scale, (255, 255, 255), thickness, cv2.LINE_AA)
+        labelled.append(np.concatenate([bar, img], axis=0))
+
+    strip = np.concatenate(labelled, axis=1)
+    b = 4
+    return np.pad(strip, ((b, b), (b, b), (0, 0)), constant_values=200)
+
