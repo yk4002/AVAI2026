@@ -138,6 +138,10 @@ def evaluate(
             model.generator.load_state_dict(ckpt["g_state"])
         elif "model_state" in ckpt:
             model.load_state_dict(ckpt["model_state"])
+        elif "params" in ckpt:            # official SwinIR / KAIR checkpoint
+            model.load_state_dict(ckpt["params"], strict=True)
+        elif "params_ema" in ckpt:        # official SwinIR real-SR (EMA weights)
+            model.load_state_dict(ckpt["params_ema"], strict=True)
         else:
             model.load_state_dict(ckpt)
         print(f"Loaded {model_name} from {checkpoint_path}")

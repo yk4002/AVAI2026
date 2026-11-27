@@ -2,12 +2,14 @@
 from src.models.deep_unfolding import DeepUnfoldingNet
 from src.models.gan import GANModel
 from src.models.transformer import SRTransformer
+from src.models.swinir_official import SwinIRModel
 from src.models.bicubic import BicubicBaseline
 
 _REGISTRY = {
     "deep_unfolding": DeepUnfoldingNet,
     "gan": GANModel,
     "transformer": SRTransformer,
+    "swinir": SwinIRModel,
     "bicubic": BicubicBaseline,
 }
 
@@ -32,4 +34,4 @@ def build_model(name: str, model_cfg: dict):
     return _REGISTRY[name].from_config(model_cfg)
 
 
-__all__ = ["DeepUnfoldingNet", "GANModel", "SRTransformer", "BicubicBaseline", "build_model"]
+__all__ = ["DeepUnfoldingNet", "GANModel", "SRTransformer", "SwinIRModel", "BicubicBaseline", "build_model"]

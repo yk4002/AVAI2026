@@ -723,6 +723,29 @@ def _apply_overrides(cfg: dict, args) -> list:
     return applied
 
 
+def _init_from_pretrained(model, path: str, device: torch.device) -> None:
+    """Warm-start *model* from a pretrained checkpoint with a partial (strict=False) load.
+
+    Handles the official SwinIR/KAIR key (``params``/``params_ema``), this repo's
+    ``model_state``, and raw state dicts. Layers whose shapes match are copied;
+    the rest (e.g. an extra upsample stage when going x8 -> x16) stay as initialised.
+    """
+    ckpt = load_checkpoint(path, device)
+    if   "params"      in ckpt: state = ckpt["params"]
+    elif "params_ema"  in ckpt: state = ckpt["params_ema"]
+    elif "model_state" in ckpt: state = ckpt["model_state"]
+    else:                       state = ckpt
+    result = model.load_state_dict(state, strict=False)
+    total  = len(model.state_dict())
+    loaded = total - len(result.missing_keys)
+    print(f"Warm-start from {path}: loaded {loaded}/{total} tensors "
+          f"({len(result.missing_keys)} left random-init, {len(result.unexpected_keys)} unexpected).")
+    if result.missing_keys:
+        print(f"  random-init tensors: {result.missing_keys}")
+    if result.unexpected_keys:
+        print(f"  unexpected (ignored): {result.unexpected_keys}")
+
+
 def main():
     """Entry point: load config, build model and data loaders, run training."""
     args = _parse_args()
@@ -778,6 +801,14 @@ def main():
             yaml.safe_dump(cfg, f, sort_keys=False)
 
     model = build_model(model_name, cfg["model"]).to(device)
+
+    # Optional warm-start from a pretrained checkpoint (e.g. finetuning the official
+    # SwinIR x8 weights into an x16 model). Partial load: shared layers transfer,
+    # scale-specific layers (the extra upsample stage) are left randomly initialised.
+    init_from = cfg["model"].get("init_from")
+    if init_from and not cfg["training"].get("resume"):
+        _init_from_pretrained(model, init_from, device)
+
     print(f"Model: {model_name} | scale x{cfg['dataset']['scale']}")
     n_params = sum(p.numel() for p in model.parameters() if p.requires_grad)
     print(f"Trainable parameters: {n_params:,}")
