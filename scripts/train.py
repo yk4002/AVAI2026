@@ -112,8 +112,9 @@ def _validate(
     (overwriting the previous validation's files) for live visual monitoring.
     """
     model.eval()
-    total_loss = total_psnr = total_ssim = 0.0
+    total_loss = total_psnr = total_ssim = total_lpips = 0.0
     n = 0
+    has_lpips = False
 
     if save_dir is not None:
         save_dir = Path(save_dir)
@@ -134,6 +135,9 @@ def _validate(
         result = metrics.compute(sr_bgr, hr_bgr, shave=scale)
         total_psnr += result["psnr"]
         total_ssim += result["ssim"]
+        if "lpips" in result:
+            total_lpips += result["lpips"]
+            has_lpips = True
         n += 1
 
         # Optional: save an LR|SR|HR strip for live visual monitoring. Overwrites
@@ -152,6 +156,8 @@ def _validate(
         "val/psnr": total_psnr / max(n, 1),
         "val/ssim": total_ssim / max(n, 1),
     }
+    if has_lpips:
+        out["val/lpips"] = total_lpips / max(n, 1)
     if criterion is not None:
         out["val/loss"] = total_loss / max(n, 1)
     return out
@@ -164,6 +170,18 @@ def _next_batch(loader_iter, loader):
     except StopIteration:
         new_iter = iter(loader)
         return next(new_iter), new_iter
+
+
+def _resolve_lr_step(sched_cfg: dict, total_iters: int) -> int:
+    """Resolve the StepLR step_size.
+
+    Prefer ``step_fraction`` (× total_iters) so the decay point scales with the
+    budget — including --total_iters overrides — e.g. 0.5 halves the LR at the
+    midpoint. Falls back to an absolute ``step`` if ``step_fraction`` is absent.
+    """
+    if "step_fraction" in sched_cfg:
+        return max(1, int(float(sched_cfg["step_fraction"]) * total_iters))
+    return int(sched_cfg["step"])
 
 
 # ---------------------------------------------------------------------------
@@ -194,7 +212,7 @@ def _train_standard(
     if sched_cfg and sched_cfg.get("type") == "step":
         scheduler = torch.optim.lr_scheduler.StepLR(
             optimizer,
-            step_size=int(sched_cfg["step"]),
+            step_size=_resolve_lr_step(sched_cfg, int(tr_cfg["total_iters"])),
             gamma=float(sched_cfg.get("gamma", 0.5)),
         )
 
@@ -345,7 +363,7 @@ def _train_gan(
     sched_g = sched_d = None
     sched_cfg = tr_cfg.get("lr_scheduler")
     if sched_cfg and sched_cfg.get("type") == "step":
-        _step = int(sched_cfg["step"])
+        _step = _resolve_lr_step(sched_cfg, int(tr_cfg["total_iters"]))
         _gamma = float(sched_cfg.get("gamma", 0.5))
         sched_g = torch.optim.lr_scheduler.StepLR(opt_g, step_size=_step, gamma=_gamma)
         sched_d = torch.optim.lr_scheduler.StepLR(opt_d, step_size=_step, gamma=_gamma)
@@ -354,21 +372,13 @@ def _train_gan(
     scaler = torch.cuda.amp.GradScaler(enabled=amp_enabled)
 
     pixel_criterion = nn.L1Loss()
-    metrics = ReferenceMetrics(device=device, use_lpips=False)
+    metrics = ReferenceMetrics(device=device, use_lpips=True)  # track LPIPS for the GAN (perceptual monitoring)
     ckpt_dir = Path(cfg["output"]["checkpoints"])
 
     total_iters = int(tr_cfg["total_iters"])
     # Default: 70 % pre-training, 30 % adversarial (approximates the paper's 10:1 ratio
     # under a reduced total budget)
-    # Phase 1 (pixel pre-training) length. Prefer pretrain_fraction, which scales
-    # automatically with total_iters (so pilots/sweeps keep the same ratio); fall
-    # back to an explicit pretrain_iters if given, else 70% (approximates the
-    # paper's 10:1 pre-train:adversarial ratio under a reduced budget).
-    if "pretrain_iters" in tr_cfg:
-        pretrain_iters = int(tr_cfg["pretrain_iters"])
-    else:
-        pretrain_fraction = float(tr_cfg.get("pretrain_fraction", 0.7))
-        pretrain_iters = int(round(pretrain_fraction * total_iters))
+    pretrain_iters = int(tr_cfg.get("pretrain_iters", int(total_iters * 0.7)))
     log_every  = int(tr_cfg.get("log_every",  100))
     val_every  = int(tr_cfg.get("val_every",  5000))
     save_every = int(tr_cfg.get("save_every", 10000))
@@ -544,7 +554,7 @@ def _save_loss_plot(log_path: Path, out_path: Path, is_gan: bool) -> None:
                 vals.append(float(r[key]))
         return iters, vals
 
-    n_cols = 3 if is_gan else 2
+    n_cols = 4 if is_gan else 2
     fig, axes = plt.subplots(1, n_cols, figsize=(7 * n_cols, 5))
     fig.suptitle(out_path.parent.name)
 
@@ -576,9 +586,23 @@ def _save_loss_plot(log_path: Path, out_path: Path, is_gan: bool) -> None:
     ax.set_title("(b) Val PSNR")
     ax.grid(True, alpha=0.25)
 
-    # --- Panel (c): GAN adversarial G / D loss (phase 2 only) ---
+    # --- Panel (c): GAN validation LPIPS (lower = better) ---
     if is_gan:
         ax = axes[2]
+        li, lv = _series("val/lpips")
+        if li:
+            ax.plot(li, lv, color="tab:purple", linewidth=2, marker="o", markersize=3)
+        else:
+            ax.text(0.5, 0.5, "val/lpips not logged",
+                    ha="center", va="center", transform=ax.transAxes)
+        ax.set_xlabel("Iteration")
+        ax.set_ylabel("LPIPS")
+        ax.set_title("(c) Val LPIPS (lower = better)")
+        ax.grid(True, alpha=0.25)
+
+    # --- Panel (d): GAN adversarial G / D loss (phase 2 only) ---
+    if is_gan:
+        ax = axes[3]
         gi, gv = _series("train/g_loss")
         di, dv = _series("train/d_loss")
         if di:
@@ -596,7 +620,7 @@ def _save_loss_plot(log_path: Path, out_path: Path, is_gan: bool) -> None:
                     ha="center", va="center", transform=ax.transAxes)
         ax.set_xlabel("Iteration")
         ax.set_ylabel("Loss")
-        ax.set_title("(c) Adversarial G / D loss")
+        ax.set_title("(d) Adversarial G / D loss")
         ax.grid(True, alpha=0.25)
 
     fig.tight_layout()
@@ -718,7 +742,7 @@ def main():
     val_save_dir = (log_dir / "val_samples") if args.save_val_images else None
     is_gan = cfg["model"]["name"] == "gan"
     if is_gan:
-        _log_fields = ["train/pixel_loss", "train/g_loss", "train/d_loss", "train/g_lr", "val/loss", "val/psnr", "val/ssim"]
+        _log_fields = ["train/pixel_loss", "train/g_loss", "train/d_loss", "train/g_lr", "val/loss", "val/psnr", "val/ssim", "val/lpips"]
     else:
         _log_fields = ["train/loss", "val/loss", "val/psnr", "val/ssim"]
     logger = Logger(log_dir, fields=_log_fields)

@@ -25,7 +25,7 @@ training:
   learning_rate: 0.0001
   lr_scheduler:
     type: "step"
-    step: 50000
+    step_fraction: 0.5     # halve LR at the midpoint; scales with total_iters (incl. --total_iters)
     gamma: 0.5
   log_every: 100
   val_every: 5000

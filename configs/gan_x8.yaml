@@ -10,12 +10,12 @@ training:
   batch_size: 8
   num_workers: 4
   total_iters: 20000       # GAN TUNING budget (adversarial phase needs room) — finals: 100000
-  pretrain_fraction: 0.7   # Phase 1 (pixel-only pre-training) as a fraction of total_iters — scales automatically (Ledig et al. §3.4)
+  pretrain_iters: 16000    # Phase 1 pixel pre-training (6000 adversarial after). TUNING — finals: 70000 (Ledig et al. §3.4)
   g_learning_rate: 0.0001
   d_learning_rate: 0.0001
   lr_scheduler:
     type: "step"
-    step: 10000            # TUNING (halve at midpoint) — finals: 50000
+    step_fraction: 0.5     # halve LR at the midpoint; scales with total_iters (incl. --total_iters)
     gamma: 0.5
   log_every: 100           # finals: 100
   val_every: 2000          # TUNING — finals: 5000

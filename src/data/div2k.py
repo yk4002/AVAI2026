@@ -152,12 +152,9 @@ class DIV2KDataset(Dataset):
         TRAINING:
             1. Pick a random HR image (ignore idx).
             2. Load its paired HR and LR images using read_image_bgr().
-            3. Crop a random patch of size self.patch_size × self.patch_size from HR.
-               Crop the matching region from LR:
-                   top_lr  = top_hr  // self.scale
-                   left_lr = left_hr // self.scale
-                   lr_crop = lr[top_lr : top_lr + patch_size//scale,
-                                left_lr : left_lr + patch_size//scale]
+            3. Pick a random LR crop position, derive the HR position as
+               top_lr * scale (so the LR and HR patches correspond EXACTLY),
+               and crop both.
             4. If self.augment: apply random h-flip (p=0.5), v-flip (p=0.5),
                and random 90° rotation (k=0,1,2,3 chosen uniformly).
                Apply the SAME transform to both hr and lr.
@@ -177,15 +174,21 @@ class DIV2KDataset(Dataset):
             lr_bgr = read_image_bgr(self.lr_paths[img_idx])
 
             h_hr, w_hr = hr_bgr.shape[:2]
+            h_lr, w_lr = lr_bgr.shape[:2]
             ps = self.patch_size
-            top_hr = torch.randint(0, h_hr - ps + 1, (1,)).item()
-            left_hr = torch.randint(0, w_hr - ps + 1, (1,)).item()
-            hr_crop = hr_bgr[top_hr : top_hr + ps, left_hr : left_hr + ps]
-
             lr_ps = ps // self.scale
-            top_lr = top_hr // self.scale
-            left_lr = left_hr // self.scale
+            # Pick the LR crop position first, then derive the HR position as
+            # top_lr * scale so the LR and HR patches correspond EXACTLY. (Picking a
+            # random HR position and using top_hr // scale misaligns the pair by up
+            # to scale-1 pixels — inconsistent supervision that degrades training.)
+            max_top_lr = min(h_lr - lr_ps, (h_hr - ps) // self.scale)
+            max_left_lr = min(w_lr - lr_ps, (w_hr - ps) // self.scale)
+            top_lr = torch.randint(0, max_top_lr + 1, (1,)).item()
+            left_lr = torch.randint(0, max_left_lr + 1, (1,)).item()
+            top_hr = top_lr * self.scale
+            left_hr = left_lr * self.scale
             lr_crop = lr_bgr[top_lr : top_lr + lr_ps, left_lr : left_lr + lr_ps]
+            hr_crop = hr_bgr[top_hr : top_hr + ps, left_hr : left_hr + ps]
 
             if self.augment:
                 if torch.rand(1).item() > 0.5:

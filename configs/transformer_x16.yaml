@@ -4,7 +4,7 @@
 dataset:
   root: "data"
   scale: 16
-  patch_size: 256
+  patch_size: 384
   patches_per_epoch: 4000
 
 
@@ -24,11 +24,11 @@ training:
   seed: 42
   batch_size: 2
   num_workers: 4
-  total_iters: 100000
+  total_iters: 1000
   learning_rate: 0.0002   # aligned with transformer_x8 for a consistent comparison
   lr_scheduler:
     type: "step"
-    step: 50000
+    step_fraction: 0.5     # halve LR at the midpoint; scales with total_iters (incl. --total_iters)
     gamma: 0.5
   log_every: 100
   val_every: 5000
