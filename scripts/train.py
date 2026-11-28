@@ -2,7 +2,7 @@
 # scripts/train.py
 #
 # Generic training entry point for AVAI2026 SR experiments.
-# Supports all three models (deep_unfolding, gan, transformer) via YAML configs.
+# Supports all three models (deep_unfolding, gan, swinir) via YAML configs.
 
 from __future__ import annotations
 
@@ -185,7 +185,7 @@ def _resolve_lr_step(sched_cfg: dict, total_iters: int) -> int:
 
 
 # ---------------------------------------------------------------------------
-# Standard training loop used for the deep unfolding and transformer methods
+# Standard training loop used for the deep unfolding and SwinIR methods
 # ---------------------------------------------------------------------------
 
 def _train_standard(
@@ -200,7 +200,6 @@ def _train_standard(
     """Single-optimizer training loop for non-GAN models."""
     tr_cfg = cfg["training"]
     scale = int(cfg["dataset"]["scale"])
-    use_grad_clip = cfg["model"]["name"] == "transformer"
 
     #adam optimiser
     optimizer = torch.optim.Adam(
@@ -218,7 +217,7 @@ def _train_standard(
 
     amp_enabled = device.type == "cuda" and bool(tr_cfg.get("mixed_precision", True))
     scaler = torch.cuda.amp.GradScaler(enabled=amp_enabled)
-    criterion = nn.L1Loss() #used for both GAN and Transformer
+    criterion = nn.L1Loss() #L1 pixel loss (also matches SwinIR's training objective)
     metrics = ReferenceMetrics(device=device, use_lpips=False)
 
     ckpt_dir = Path(cfg["output"]["checkpoints"])
@@ -267,9 +266,6 @@ def _train_standard(
             loss = criterion(sr, hr_imgs)
 
         scaler.scale(loss).backward()
-        if use_grad_clip:
-            scaler.unscale_(optimizer)
-            nn.utils.clip_grad_norm_(model.parameters(), 1.0)
         scaler.step(optimizer)
         scaler.update()
 

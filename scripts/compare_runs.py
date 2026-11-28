@@ -6,7 +6,7 @@
 #
 # Examples:
 #   python scripts/compare_runs.py                 # all models
-#   python scripts/compare_runs.py --model transformer
+#   python scripts/compare_runs.py --model swinir
 
 from __future__ import annotations
 
@@ -51,7 +51,7 @@ def _parse_args():
     p.add_argument("--runs_dir", default="runs",
                    help="Root runs directory (default: runs).")
     p.add_argument("--model", default=None,
-                   help="Only this model subfolder (e.g. transformer). Default: all.")
+                   help="Only this model subfolder (e.g. swinir). Default: all.")
     return p.parse_args()
 
 

@@ -1,7 +1,7 @@
 # AVAI2026
 COMSM0160 Advanced Visual AI — Single-Image Super-Resolution Coursework
 
-DIV2K Track 1 bicubic ×8. Three methods: deep unfolding, GAN, transformer.
+DIV2K Track 1 bicubic ×8. Three methods: deep unfolding, GAN, and SwinIR (official pretrained transformer).
 
 ---
 
@@ -12,7 +12,7 @@ AVAI2026/
 ├── configs/          YAML configs for each model and scale
 ├── src/
 │   ├── data/         DIV2K dataset class and degradation utilities
-│   ├── models/       deep_unfolding.py  |  gan.py  |  transformer.py
+│   ├── models/       deep_unfolding.py  |  gan.py  |  swinir_official.py
 │   ├── losses/       VGG perceptual loss
 │   ├── metrics/      PSNR, SSIM, LPIPS (Y-channel / AlexNet conventions)
 │   └── utils/        image I/O, checkpointing, logging, seeding
@@ -107,15 +107,14 @@ Writes `DIV2K_train_LR_x16/` and `DIV2K_valid_LR_x16/` from the x8 images.
 Use `--name` to label the run. Everything for that run is saved to `runs/<name>/`.
 
 ```bash
-# Experiments A/B — x8 models
+# Experiments A/B — x8 models (SwinIR x8 is pretrained, not trained — see "1a. SwinIR" below)
 python scripts/train.py --config configs/deep_unfolding_x8.yaml --name run1
 python scripts/train.py --config configs/gan_x8.yaml             --name run1
-python scripts/train.py --config configs/transformer_x8.yaml     --name run1
 
-# Experiment C — x16 models
+# Experiment C — x16 models (SwinIR x16 finetunes from the pretrained x8 weights)
 python scripts/train.py --config configs/deep_unfolding_x16.yaml --name run1
 python scripts/train.py --config configs/gan_x16.yaml            --name run1
-python scripts/train.py --config configs/transformer_x16.yaml    --name run1
+python scripts/train.py --config configs/swinir_x16.yaml         --name finetune_x16
 ```
 
 **Resume after interruption:**
@@ -128,6 +127,30 @@ Each run folder `runs/<model>/<name>/` contains:
 - `train_log.csv` — per-iteration loss and validation metrics
 - `config.yaml` — copy of the config used
 - `loss_plot.png` — train/val loss + PSNR curve, generated at end of training
+
+---
+
+### 1a. SwinIR (official pretrained x8, finetuned x16)
+
+The transformer method is the official **SwinIR-M** classical model. The x8 model uses
+**pretrained weights** (no training); x16 is finetuned from them.
+
+```bash
+# 1) Download the official x8 weights into checkpoints/swinir_x8/ :
+#    001_classicalSR_DIV2K_s48w8_SwinIR-M_x8.pth   (SwinIR releases; trained on DIV2K)
+
+# 2) x8 inference (Experiments A/B — no training):
+python scripts/evaluate.py --config configs/swinir_x8.yaml \
+  --checkpoint checkpoints/swinir_x8/001_classicalSR_DIV2K_s48w8_SwinIR-M_x8.pth \
+  --condition x8
+
+# 3) x16 finetune (Experiment C) — warm-starts from the x8 weights via the config's
+#    model.init_from. Run prepare_x16_lr.py first (step 0 above).
+python scripts/train.py --config configs/swinir_x16.yaml --name finetune_x16
+```
+
+For `run_experiments.py` to include SwinIR x8 / noise conditions, copy the official
+weights to `checkpoints/swinir_x8/best.pth` (it's a PSNR method → uses `best.pth`).
 
 ---
 
@@ -146,14 +169,10 @@ python scripts/sweep.py --config configs/deep_unfolding_x8.yaml --param lr --val
 python scripts/sweep.py --config configs/deep_unfolding_x8.yaml --param model.n_iter --values 3 5 8
 ```
 
-**Transformer**
+**SwinIR** — the x8 model is pretrained, so there is nothing to sweep for x8. The only
+tunable is the x16 finetune learning rate:
 ```bash
-# P1 — learning rate
-python scripts/sweep.py --config configs/transformer_x8.yaml --param lr --values 1e-4 2e-4 3e-4
-# P2 (optional) — capacity
-python scripts/sweep.py --config configs/transformer_x8.yaml --param model.dim --values 60 96
-# only if the transformer underperforms (more attention windows / context; may need lower batch_size)
-python scripts/sweep.py --config configs/transformer_x8.yaml --param dataset.patch_size --values 128 192
+python scripts/sweep.py --config configs/swinir_x16.yaml --param lr --values 5e-5 1e-4 2e-4
 ```
 
 **GAN** (adversarial sweep needs longer than 2000 iters to be meaningful; LR sweep is
@@ -169,13 +188,13 @@ python scripts/sweep.py --config configs/gan_x8.yaml --param lr --values 1e-4 2e
 `--lr` (sets all LR keys, incl. the GAN's g/d), `--total_iters`, and
 `--set KEY=VALUE` (any dotted config key; a typo errors out). Example:
 ```bash
-python scripts/train.py --config configs/transformer_x8.yaml --name pilot_lr1e-4 --lr 1e-4 --total_iters 25000
+python scripts/train.py --config configs/deep_unfolding_x8.yaml --name pilot_lr1e-4 --lr 1e-4 --total_iters 25000
 ```
 
 **Compare runs** (read-only; ranks by best val PSNR):
 ```bash
 python scripts/compare_runs.py                 # all models
-python scripts/compare_runs.py --model transformer
+python scripts/compare_runs.py --model swinir
 ```
 
 **Selecting the GAN (LPIPS + visual on val, NOT PSNR).** The GAN's quality is
@@ -244,7 +263,7 @@ python scripts/run_experiments.py --results_dir results/ --checkpoints_dir check
 
 **Optional flags:**
 ```bash
---methods deep_unfolding gan transformer   # subset of methods (default: all three)
+--methods deep_unfolding gan swinir   # subset of methods (default: all three)
 --conditions x8 noise_25 x16      # subset of conditions (default: all five)
 ```
 
@@ -263,7 +282,7 @@ python scripts/make_figures_and_tables.py
 
 **Full options:**
 ```bash
-python scripts/make_figures_and_tables.py --results_dir results --log_dir logs  --out_dir figures --methods deep_unfolding gan transformer --skip_qualitative
+python scripts/make_figures_and_tables.py --results_dir results --log_dir logs  --out_dir figures --methods deep_unfolding gan swinir --skip_qualitative
 ```
 
 Writes to `figures/` (created if absent):

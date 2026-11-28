@@ -55,7 +55,7 @@ def _process_split(x8_dir: Path, x16_dir: Path) -> None:
 def main():
     """Entry point: parse args, then generate x16 LR images for both splits."""
     p = argparse.ArgumentParser(
-        description="Prepare DIV2K x16 LR images for Experiment C (GAN / Transformer)"
+        description="Prepare DIV2K x16 LR images for Experiment C (GAN / SwinIR / deep unfolding)"
     )
     p.add_argument("--data_root", default="data",
                    help="Path to directory containing DIV2K_train_LR_x8/ etc. (default: data)")
@@ -80,7 +80,7 @@ def main():
     print("\nDone.")
     print("Next steps:")
     print("  python scripts/train.py --config configs/gan_x16.yaml")
-    print("  python scripts/train.py --config configs/transformer_x16.yaml")
+    print("  python scripts/train.py --config configs/swinir_x16.yaml   # finetune pretrained SwinIR x8 -> x16")
 
 
 if __name__ == "__main__":

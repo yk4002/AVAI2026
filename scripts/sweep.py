@@ -6,7 +6,7 @@
 #
 # Examples:
 #   # learning-rate pilots at a short budget (shortcut key 'lr' sets all LR keys)
-#   python scripts/sweep.py --config configs/transformer_x8.yaml \
+#   python scripts/sweep.py --config configs/swinir_x16.yaml \
 #       --param lr --values 1e-4 2e-4 3e-4 --total_iters 25000
 #
 #   # deep-unfolding unrolling-depth ablation

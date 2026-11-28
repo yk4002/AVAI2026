@@ -25,7 +25,7 @@ from scripts.evaluate import evaluate
 # Experiment matrix
 # ---------------------------------------------------------------------------
 
-ALL_METHODS = ["bicubic", "deep_unfolding", "gan", "transformer"]
+ALL_METHODS = ["bicubic", "deep_unfolding", "gan", "swinir"]
 
 ALL_CONDITIONS = [
     "x8",   # Experiment A
@@ -39,14 +39,14 @@ ALL_CONDITIONS = [
 METHOD_CONFIGS = {
     "deep_unfolding": "configs/deep_unfolding_x8.yaml",
     "gan":            "configs/gan_x8.yaml",
-    "transformer":    "configs/transformer_x8.yaml",
+    "swinir":         "configs/swinir_x8.yaml",
 }
 
 # x16 has a unique config (different scale / patch size)
 METHOD_CONFIGS_X16 = {
     "deep_unfolding": "configs/deep_unfolding_x16.yaml",
     "gan":            "configs/gan_x16.yaml",
-    "transformer":    "configs/transformer_x16.yaml",
+    "swinir":         "configs/swinir_x16.yaml",
 }
 
 
@@ -63,8 +63,11 @@ def _find_checkpoint(checkpoints_dir: Path, method: str, condition: str) -> Path
         x16 condition → checkpoints/<method>_x16/
 
     Checkpoint choice:
-        PSNR-oriented methods (deep_unfolding, transformer) → best.pth
+        PSNR-oriented methods (deep_unfolding, swinir) → best.pth
             (selected by validation PSNR; peak PSNR is the model we want).
+            For SwinIR x8 (pretrained, not trained here) place the official
+            weights at checkpoints/swinir_x8/best.pth; x16 best.pth comes from
+            finetuning via configs/swinir_x16.yaml.
         GAN → latest.pth
             best.pth is selected by PSNR, which peaks at the END of the phase-1
             pixel pre-training, BEFORE adversarial fine-tuning. Using it would

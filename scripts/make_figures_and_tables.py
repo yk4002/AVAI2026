@@ -42,19 +42,19 @@ import numpy as np
 # Constants
 # ---------------------------------------------------------------------------
 
-METHODS = ["bicubic", "deep_unfolding", "gan", "transformer"]
+METHODS = ["bicubic", "deep_unfolding", "gan", "swinir"]
 METHOD_LABELS = {
     "bicubic":        "Bicubic",
     "deep_unfolding": "Deep Unfolding",
     "gan":            "GAN",
-    "transformer":    "Transformer",
+    "swinir":         "SwinIR",
 }
 # Okabe–Ito colourblind-safe palette (one stable colour per method).
 COLORS = {
     "bicubic":        "#7F7F7F",  # neutral grey (reference baseline)
     "deep_unfolding": "#0072B2",  # blue
     "gan":            "#D55E00",  # vermillion
-    "transformer":    "#009E73",  # green
+    "swinir":         "#009E73",  # green
 }
 
 METRICS = ["psnr", "ssim", "lpips"]
