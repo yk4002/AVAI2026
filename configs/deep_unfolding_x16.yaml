@@ -4,7 +4,10 @@
 dataset:
   root: "data"
   scale: 16
-  patch_size: 256   # HR patch; LR = 256/16 = 16 pixels (same LR size as x8)
+  # Same modelling/fairness choice as x8: constant 16px LR patch (HR grows to 256 at
+  # x16), matched to the GAN at x16. Keeping LR at 16px avoids an 8px crop and keeps
+  # SwinIR window-compatible — this is not a memory decision.
+  patch_size: 256   # HR crop; LR = 256/16 = 16px (same LR as x8)
   patches_per_epoch: 4000
 
 
@@ -19,7 +22,10 @@ model:
 training:
   device: "cuda"
   seed: 42
-  batch_size: 4     # larger HR patches use more memory
+  # Halved from x8 (8 -> 4) purely out of memory necessity: the 256^2 HR patch is 4x
+  # the pixels of x8 and deep unfolding runs at HR resolution x5 iterations. A memory
+  # limit, not a fairness/learning choice (batch size does not affect the comparison).
+  batch_size: 4
   num_workers: 4
   total_iters: 2000
   learning_rate: 0.0001
@@ -27,9 +33,11 @@ training:
     type: "step"
     step_fraction: 0.5     # halve LR at the midpoint; scales with total_iters (incl. --total_iters)
     gamma: 0.5
-  log_every: 100
-  val_every: 5000
-  save_every: 10000
+  # Log/val/checkpoint intervals auto-scale with total_iters (see _resolve_interval);
+  # set an absolute <name>_every to override. Floors keep short pilots sane.
+  log_every_div: 200       # log ~200x over the run (floor 10 iters)
+  val_every_div: 20        # validate ~20x — enough to catch best.pth (floor 50)
+  save_every_div: 10       # save latest.pth ~10x for crash recovery (floor 100)
   resume: null
   mixed_precision: true
 

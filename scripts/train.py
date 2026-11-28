@@ -184,6 +184,30 @@ def _resolve_lr_step(sched_cfg: dict, total_iters: int) -> int:
     return int(sched_cfg["step"])
 
 
+def _resolve_interval(tr_cfg: dict, total_iters: int, name: str,
+                      default_div: int, floor: int) -> int:
+    """Resolve a logging / validation / checkpoint interval (in iterations).
+
+    So these scale with the budget (including ``--total_iters`` overrides) instead
+    of being hand-swapped between pilot and final runs. Priority:
+
+    1. an explicit absolute ``<name>_every`` (back-compat / ``--set`` override), else
+    2. ``total_iters // <name>_div`` (divisor from config, default ``default_div``).
+
+    Always clamped to at least ``floor`` and at most ``total_iters`` (never 0), so it
+    fires at least once even on very short runs — e.g. this prevents validation from
+    never running when ``val_every`` would otherwise exceed a short pilot's length.
+    """
+    abs_val = tr_cfg.get(f"{name}_every")
+    if abs_val is not None:
+        interval = int(abs_val)
+    else:
+        div = max(int(tr_cfg.get(f"{name}_div", default_div)), 1)
+        interval = total_iters // div
+    # Clamp: >= floor (but never above total_iters) and <= total_iters; min 1.
+    return max(min(interval, total_iters), min(floor, total_iters), 1)
+
+
 # ---------------------------------------------------------------------------
 # Standard training loop used for the deep unfolding and SwinIR methods
 # ---------------------------------------------------------------------------
@@ -224,9 +248,11 @@ def _train_standard(
 
     #load val, log and save info from the config
     total_iters = int(tr_cfg["total_iters"])
-    log_every = int(tr_cfg.get("log_every", 100))
-    val_every = int(tr_cfg.get("val_every", 5000))
-    save_every = int(tr_cfg.get("save_every", 10000))
+    # Intervals scale with total_iters (see _resolve_interval); floors keep short
+    # pilots sane. Defaults: log ~200x, validate ~20x, save ~10x over the run.
+    log_every  = _resolve_interval(tr_cfg, total_iters, "log",  default_div=200, floor=10)
+    val_every  = _resolve_interval(tr_cfg, total_iters, "val",  default_div=20,  floor=50)
+    save_every = _resolve_interval(tr_cfg, total_iters, "save", default_div=10,  floor=100)
 
     #initialise values
     current_iter = 0
@@ -375,9 +401,12 @@ def _train_gan(
     # Default: 70 % pre-training, 30 % adversarial (approximates the paper's 10:1 ratio
     # under a reduced total budget)
     pretrain_iters = int(tr_cfg.get("pretrain_iters", int(total_iters * 0.7)))
-    log_every  = int(tr_cfg.get("log_every",  100))
-    val_every  = int(tr_cfg.get("val_every",  5000))
-    save_every = int(tr_cfg.get("save_every", 10000))
+    # Intervals scale with total_iters (see _resolve_interval); floors keep short
+    # pilots sane. The GAN validates more often (~30x) than the standard loop because
+    # its adversarial phase is only part of the run — more points track the LPIPS dip.
+    log_every  = _resolve_interval(tr_cfg, total_iters, "log",  default_div=200, floor=10)
+    val_every  = _resolve_interval(tr_cfg, total_iters, "val",  default_div=30,  floor=50)
+    save_every = _resolve_interval(tr_cfg, total_iters, "save", default_div=10,  floor=100)
 
     current_iter = 0
     best_psnr    = float("-inf")

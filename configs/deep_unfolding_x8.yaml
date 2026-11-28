@@ -1,7 +1,11 @@
 dataset:
   root: "data"
   scale: 8
-  patch_size: 128
+  # Patch size is a modelling/fairness choice, not a memory one: keep the LR patch at
+  # a constant 16px across scales (HR = 16*scale) and matched to the GAN at each scale,
+  # so both methods see the same input. 16px gives usable context at extreme scale and
+  # stays window-compatible for SwinIR; a constant-HR scheme would shrink it to 8px at x16.
+  patch_size: 128   # HR crop; LR = 128/8 = 16px
   patches_per_epoch: 4000
 
 model:
@@ -15,17 +19,22 @@ model:
 training:
   device: "cuda"
   seed: 42
+  # Batch size is memory-limited, NOT a fairness control: the largest that fits given
+  # the patch. Smaller than the GAN's because deep unfolding computes at HR resolution
+  # across all n_iter=5 stages (~5x a plain CNN's activation memory).
   batch_size: 8
   num_workers: 4
-  total_iters: 2000        # PILOT size — finals: 100000
+  total_iters:         # PILOT size — finals: 100000
   learning_rate: 0.0001
   lr_scheduler:
     type: "step"
     step_fraction: 0.5     # halve LR at the midpoint; scales with total_iters (incl. --total_iters)
     gamma: 0.5
-  log_every: 10            # PILOT — finals: 100
-  val_every: 100           # PILOT — finals: 5000
-  save_every: 250          # PILOT — finals: 10000
+  # Log/val/checkpoint intervals auto-scale with total_iters (see _resolve_interval);
+  # set an absolute <name>_every to override. Floors keep short pilots sane.
+  log_every_div: 200       # log ~200x over the run (floor 10 iters)
+  val_every_div: 20        # validate ~20x — enough to catch best.pth (floor 50)
+  save_every_div: 10       # save latest.pth ~10x for crash recovery (floor 100)
   resume: null
   mixed_precision: true
 

@@ -43,9 +43,11 @@ training:
     type: "step"
     step_fraction: 0.5         # halve LR at the midpoint; scales with --total_iters
     gamma: 0.5
-  log_every: 100
-  val_every: 1000
-  save_every: 5000
+  # Log/val/checkpoint intervals auto-scale with total_iters (see _resolve_interval);
+  # set an absolute <name>_every to override. Floors keep short pilots sane.
+  log_every_div: 200       # log ~200x over the run (floor 10 iters)
+  val_every_div: 20        # validate ~20x — enough to catch best.pth (floor 50)
+  save_every_div: 10       # save latest.pth ~10x for crash recovery (floor 100)
   resume: null
   mixed_precision: false       # SwinIR trains in fp32
 

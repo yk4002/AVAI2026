@@ -1,13 +1,19 @@
 dataset:
   root: "data"
   scale: 8
-  patch_size: 128   # HR patch; LR = 128/8 = 16 pixels
+  # Patch size is a modelling/fairness choice, not a memory one: constant 16px LR across
+  # scales (HR = 16*scale), matched to deep unfolding at each scale so both see the same
+  # input. The 128px HR crop sits in the SRGAN/ESRGAN 96-128px range and stays SwinIR-compatible.
+  patch_size: 128   # HR crop; LR = 128/8 = 16px
   patches_per_epoch: 4000
 
 training:
   device: "cuda"
   seed: 42
-  batch_size: 16           # SRGAN paper batch size; reduce if OOM (D runs on full HR)
+  # Batch size is memory-limited, not a fairness control. 16 follows SRGAN (Ledig et al.);
+  # discriminators train more stably with a larger batch. Larger than deep unfolding's
+  # because the generator is a plain CNN (no HR-resolution / unrolled-memory penalty).
+  batch_size: 16    # reduce if OOM (D runs on full HR)
   num_workers: 4
   total_iters: 20000       # GAN TUNING budget (adversarial phase needs room) — finals: 100000
   pretrain_iters: 16000    # Phase 1 pixel pre-training (6000 adversarial after). TUNING — finals: 70000 (Ledig et al. §3.4)
@@ -17,9 +23,11 @@ training:
   # mid-pre-training while D never decays within budget — an unintended D-favouring
   # imbalance in the two-phase loop — so no scheduler for the GAN.
   lr_scheduler: null
-  log_every: 100           # finals: 100
-  val_every: 2000          # TUNING — finals: 5000
-  save_every: 5000         # TUNING — finals: 10000
+  # Log/val/checkpoint intervals auto-scale with total_iters (see _resolve_interval);
+  # set an absolute <name>_every to override. Floors keep short pilots sane.
+  log_every_div: 200       # log ~200x over the run (floor 10 iters)
+  val_every_div: 30        # validate ~30x (denser: adversarial phase is only part of the run; floor 50)
+  save_every_div: 10       # save latest.pth ~10x for crash recovery (floor 100)
   resume: null
   mixed_precision: true
 
