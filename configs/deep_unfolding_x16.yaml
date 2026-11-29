@@ -27,7 +27,7 @@ training:
   # limit, not a fairness/learning choice (batch size does not affect the comparison).
   batch_size: 4
   num_workers: 4
-  total_iters: 2000
+  total_iters: 5000
   learning_rate: 0.0001
   lr_scheduler:
     type: "step"
@@ -38,7 +38,7 @@ training:
   log_every_div: 200       # log ~200x over the run (floor 10 iters)
   val_every_div: 20        # validate ~20x — enough to catch best.pth (floor 50)
   save_every_div: 10       # save latest.pth ~10x for crash recovery (floor 100)
-  resume: null
+  resume:  "runs/deep_unfolding_x16/final_x16/latest.pth"
   mixed_precision: true
 
 
