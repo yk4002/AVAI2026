@@ -15,8 +15,10 @@ training:
   # because the generator is a plain CNN (no HR-resolution / unrolled-memory penalty).
   batch_size: 16    # reduce if OOM (D runs on full HR)
   num_workers: 4
-  total_iters: 20000       # GAN TUNING budget (adversarial phase needs room) — finals: 100000
-  pretrain_iters: 16000    # Phase 1 pixel pre-training (6000 adversarial after). TUNING — finals: 70000 (Ledig et al. §3.4)
+  total_iters: 18000       # 17000 pretrain + 1000 adversarial. Extend the adversarial phase
+                           # later by resuming from pre.pth with a larger --total_iters.
+  pretrain_iters: 17000    # Phase 1 pixel pre-training. pre.pth is frozen at this iter, so you
+                           # can re-run / lengthen the adversarial phase cheaply (keep this <= 17000).
   g_learning_rate: 0.0001
   d_learning_rate: 0.0001
   # Constant 1e-4 for G and D (SRGAN paper). A single global StepLR would decay G
@@ -36,6 +38,8 @@ model:
   scale: 8
   nf: 64    # feature channels in generator
   nb: 16    # number of residual blocks (SRGAN paper uses 16)
+  perceptual_layer: 8   # VGG19 feature index: 8 = relu2_2 (shallow, features[:9], SRGAN VGG-22).
+                        # 35 = relu5_4 (deep, features[:36], SRGAN VGG-54) — swap to A/B.
   loss_weights:
     pixel: 1.0
     perceptual: 0.1

@@ -17,8 +17,11 @@ training:
   # fairness/learning choice. Reduce further if OOM.
   batch_size: 8
   num_workers: 4
-  total_iters: 20000
-  pretrain_iters: 14000   # Phase 1 pixel pre-training (6000 adversarial after). TUNING — finals: 70000 (Ledig et al. §3.4)
+  total_iters: 21000       # 20000 pretrain + 1000 adversarial. Extend the adversarial phase
+                           # later by resuming from pre.pth with a larger --total_iters.
+  pretrain_iters: 20000    # Phase 1 pixel pre-training (longer than x8's 17k: x16 is harder and
+                           # uses half the batch). Watch Phase-1 val PSNR plateau. pre.pth is
+                           # frozen here, so the adversarial phase can be re-run / lengthened (keep <= 20000).
   g_learning_rate: 0.0001
   d_learning_rate: 0.0001
   # Constant 1e-4 for G and D (SRGAN paper). A single global StepLR would decay G
@@ -38,6 +41,8 @@ model:
   scale: 16
   nf: 64
   nb: 16
+  perceptual_layer: 8   # VGG19 feature index: 8 = relu2_2 (shallow, features[:9], SRGAN VGG-22).
+                        # 35 = relu5_4 (deep, features[:36], SRGAN VGG-54) — swap to A/B.
   loss_weights:
     pixel: 1.0
     perceptual: 0.1

@@ -168,7 +168,7 @@ class GANModel(nn.Module):
 
     def __init__(
         self, nf: int = 64, nb: int = 16, scale: int = 8,
-        loss_weights: dict = None,
+        loss_weights: dict = None, perceptual_layer: int = 35,
     ) -> None:
         """
         Args:
@@ -178,6 +178,9 @@ class GANModel(nn.Module):
             loss_weights: Dict with keys ``"pixel"``, ``"perceptual"``,
                           ``"adversarial"`` controlling the generator loss blend.
                           Defaults to ``{pixel: 1.0, perceptual: 0.1, adversarial: 0.005}``.
+            perceptual_layer: Last VGG19 feature index for the perceptual loss.
+                          35 = relu5_4 (deep, SRGAN "VGG-54", features[:36]);
+                          8  = relu2_2 (shallow, SRGAN "VGG-22", features[:9]).
         """
         super().__init__()
         self.generator = SRGenerator(nf=nf, nb=nb, scale=scale)
@@ -187,6 +190,7 @@ class GANModel(nn.Module):
         self.w_pixel = float(w["pixel"])
         self.w_perceptual = float(w["perceptual"])
         self.w_adv = float(w["adversarial"])
+        self._perceptual_layer = int(perceptual_layer)
 
         self._pixel_loss = nn.L1Loss()
         self._bce = nn.BCEWithLogitsLoss()
@@ -210,6 +214,7 @@ class GANModel(nn.Module):
             nb=cfg.get("nb", 16),
             scale=cfg.get("scale", 8),
             loss_weights=cfg.get("loss_weights"),
+            perceptual_layer=cfg.get("perceptual_layer", 35),
         )
 
     @property
@@ -217,7 +222,7 @@ class GANModel(nn.Module):
         """Lazy-initialise VGG on first use (avoids weight download at import time)."""
         if self._vgg is None:
             device = next(self.generator.parameters()).device
-            self._vgg = VGGPerceptualLoss().to(device)
+            self._vgg = VGGPerceptualLoss(layer=self._perceptual_layer).to(device)
         return self._vgg
 
     def forward(self, lr: torch.Tensor) -> torch.Tensor:
