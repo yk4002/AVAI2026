@@ -6,7 +6,7 @@ dataset:
   scale: 16
   # Same modelling/fairness choice as x8: constant 16px LR patch (HR grows to 256 at
   # x16), matched to deep unfolding at x16. Not a memory decision.
-  patch_size: 256   # HR crop; LR = 256/16 = 16px (same LR as x8)
+  patch_size: 128   # HR crop; LR = 256/16 = 16px (same LR as x8)
   patches_per_epoch: 4000
 
 training:

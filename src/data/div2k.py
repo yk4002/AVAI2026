@@ -83,6 +83,7 @@ class DIV2KDataset(Dataset):
         augment:           Random flip/rotate (train only).
         val_count:         Number of train images held out for validation.
         val_seed:          Seed fixing which train images form the val subset.
+        lr_directory:     Optional LR directory name relative to root.
     """
 
     def __init__(
@@ -95,6 +96,7 @@ class DIV2KDataset(Dataset):
         augment: bool = True,
         val_count: int = 25,
         val_seed: int = 42,
+        lr_directory: str | None = None,
     ) -> None:
         assert split in ("train", "val", "test"), \
             "split must be 'train', 'val', or 'test'"
@@ -120,7 +122,7 @@ class DIV2KDataset(Dataset):
         else:  # "test"
             self.hr_paths = all_hr
 
-        lr_subdir = f"DIV2K_{source}_LR_x{scale}"
+        lr_subdir = lr_directory or f"DIV2K_{source}_LR_x{scale}"
         lr_root = self.root / lr_subdir
         self.lr_paths = [_lr_path(p, lr_root, scale) for p in self.hr_paths]
         missing = [p for p in self.lr_paths if not p.exists()]

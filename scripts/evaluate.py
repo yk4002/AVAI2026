@@ -24,7 +24,7 @@ from tqdm import tqdm
 
 from src.models import build_model
 from src.utils.checkpoint import load_checkpoint
-from src.utils.image import tensor_to_bgr, write_image_bgr, make_strip
+from src.utils.image import tensor_to_bgr, write_image_bgr
 from src.data.div2k import DIV2KDataset
 from src.data.degradation import add_gaussian_noise
 from src.metrics.evaluate import ReferenceMetrics
@@ -65,8 +65,9 @@ def _apply_condition(
     lr: torch.Tensor,
     condition: str,
     image_index: int,
+    noise_precomputed: bool = False,
 ) -> tuple[torch.Tensor, int]:
-    """Apply the test condition to the LR input.
+    """Apply any test degradation not already present in the LR input.
 
     Returns:
         (lr_modified, actual_scale)  where actual_scale = 16 for x16, else 8.
@@ -75,6 +76,8 @@ def _apply_condition(
         return lr, 8
 
     if condition.startswith("noise_"):
+        if noise_precomputed:
+            return lr, 8
         sigma_255 = float(condition.split("_")[1])
         # Seed per image for reproducible noise across model comparisons
         g = torch.Generator(device=lr.device).manual_seed(42 + image_index)
@@ -90,8 +93,8 @@ def _apply_condition(
     )
 
 
-# make_strip now lives in src/utils/image.py so train.py can reuse it without
-# importing this module (which pulls in lpips/torchmetrics).
+# Training still uses make_strip from src/utils/image.py for optional live
+# validation previews. Evaluation saves SR-only images.
 
 
 # ---------------------------------------------------------------------------
@@ -122,6 +125,21 @@ def evaluate(
     Returns:
         Path to the results CSV file.
     """
+    # Final test-set noise evaluations use the pre-generated noisy LR folders.
+    # The held-out train validation split has no pre-generated noise folders,
+    # so it retains the existing on-the-fly noise path.
+    noise_precomputed = condition.startswith("noise_") and split == "test"
+    lr_directory = None
+    if noise_precomputed:
+        lr_directory = f"DIV2K_valid_LR_{condition}"
+        noise_dir = Path(cfg["dataset"]["root"]) / lr_directory
+        if not noise_dir.is_dir():
+            raise FileNotFoundError(
+                f"Precomputed noisy LR images not found: {noise_dir}\n"
+                "Generate them with: python scripts/prepare_noise_lr.py --data_root "
+                f"{cfg['dataset']['root']}"
+            )
+
     output_dir = Path(output_dir)
     img_dir = output_dir / "images"
     img_dir.mkdir(parents=True, exist_ok=True)
@@ -157,6 +175,7 @@ def evaluate(
         root=Path(cfg["dataset"]["root"]),
         split=split,
         scale=dataset_scale,
+        lr_directory=lr_directory,
     )
     valid_loader = DataLoader(eval_ds, batch_size=1, shuffle=False, num_workers=0)
 
@@ -170,8 +189,10 @@ def evaluate(
         lr = batch[0].to(device)
         hr = batch[1].to(device)
 
-        # Apply condition (add noise / further downscale)
-        lr, actual_scale = _apply_condition(lr, condition, image_index=i)
+        # Apply any degradation not already represented by the dataset input.
+        lr, actual_scale = _apply_condition(
+            lr, condition, image_index=i, noise_precomputed=noise_precomputed
+        )
 
         # Run model inference
         with torch.no_grad():
@@ -183,15 +204,9 @@ def evaluate(
         result["model"] = model_name
         rows.append(result)
 
-        # Save LR | SR | HR strip for every validation image
-        hr_bgr = tensor_to_bgr(hr)
+        # Save the model's SR output alone for every validation image.
         sr_bgr = tensor_to_bgr(sr)
-        lr_up = torch.nn.functional.interpolate(
-            lr, size=hr.shape[-2:], mode="bicubic", antialias=True
-        ).clamp(0.0, 1.0)
-        lr_bgr = tensor_to_bgr(lr_up)
-        strip = make_strip(lr_bgr, sr_bgr, hr_bgr)
-        write_image_bgr(strip, img_dir / f"{i:04d}_{model_name}_{condition}.png")
+        write_image_bgr(sr_bgr, img_dir / f"{i:04d}_{model_name}_{condition}_SR.png")
 
     # --- Write CSV ---
     if rows:

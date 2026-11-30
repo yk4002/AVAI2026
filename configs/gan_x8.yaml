@@ -15,9 +15,9 @@ training:
   # because the generator is a plain CNN (no HR-resolution / unrolled-memory penalty).
   batch_size: 16    # reduce if OOM (D runs on full HR)
   num_workers: 4
-  total_iters: 18000       # 17000 pretrain + 1000 adversarial. Extend the adversarial phase
+  total_iters: 20000       # Extend the adversarial phase
                            # later by resuming from pre.pth with a larger --total_iters.
-  pretrain_iters: 17000    # Phase 1 pixel pre-training. pre.pth is frozen at this iter, so you
+  pretrain_iters: 18000    # Phase 1 pixel pre-training. pre.pth is frozen at this iter, so you
                            # can re-run / lengthen the adversarial phase cheaply (keep this <= 17000).
   g_learning_rate: 0.0001
   d_learning_rate: 0.0001

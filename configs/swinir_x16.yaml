@@ -37,7 +37,7 @@ training:
   seed: 42
   batch_size: 4
   num_workers: 4
-  total_iters: 20000          # finetuning from a strong init converges fast
+  total_iters: 1000          # finetuning from a strong init converges fast
   learning_rate: 0.0001       # low LR for finetuning a pretrained model
   lr_scheduler:
     type: "step"

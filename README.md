@@ -10,6 +10,8 @@ DIV2K Track 1 bicubic ×8. Three methods: deep unfolding, GAN, and SwinIR (offic
 ```
 AVAI2026/
 ├── configs/          YAML configs for each model and scale
+├── report_assets/    Report-figure and LaTeX-table generation package
+├── make_report_assets.py
 ├── src/
 │   ├── data/         DIV2K dataset class and degradation utilities
 │   ├── models/       deep_unfolding.py  |  gan.py  |  swinir_official.py
@@ -20,7 +22,6 @@ AVAI2026/
 │   ├── train.py                  training entry point (all three models)
 │   ├── evaluate.py               evaluate one model on one condition
 │   ├── run_experiments.py        sweep all methods × conditions → summary CSV
-│   ├── make_figures_and_tables.py
 │   └── prepare_x16_lr.py         generate x16 LR images from x8 (run once)
 ├── docs/
 │   ├── CONVENTIONS.md            metric and data conventions (cite in report)
@@ -237,6 +238,21 @@ python scripts/evaluate.py --config configs/deep_unfolding_x8.yaml --checkpoint 
 > overrides. (Finals trained without `--name` land in `checkpoints/<model>_<scale>/`
 > and match their base config.)
 
+For the Experiment B noise conditions, use the same evaluate command and replace
+only `--condition`:
+
+Generate the noisy validation LR folders once before evaluating:
+
+```bash
+python scripts/prepare_noise_lr.py --data_root data
+```
+
+```bash
+python scripts/evaluate.py --config configs/deep_unfolding_x8.yaml --checkpoint runs/deep_unfolding/run1/best.pth --condition noise_10
+python scripts/evaluate.py --config configs/deep_unfolding_x8.yaml --checkpoint runs/deep_unfolding/run1/best.pth --condition noise_25
+python scripts/evaluate.py --config configs/deep_unfolding_x8.yaml --checkpoint runs/deep_unfolding/run1/best.pth --condition noise_50
+```
+
 Outputs go to `results/<model>/<condition>/` automatically. Override the base with `--results_dir`.
 
 **`--condition` options:**
@@ -251,7 +267,7 @@ Outputs go to `results/<model>/<condition>/` automatically. Override the base wi
 
 Writes:
 - `<output_dir>/results.csv` — per-image PSNR, SSIM, LPIPS
-- `<output_dir>/images/` — LR | SR | HR strip for all 100 validation images
+- `<output_dir>/images/` — SR-only output PNG for each validation image
 
 ---
 
@@ -270,32 +286,39 @@ python scripts/run_experiments.py --results_dir results/ --checkpoints_dir check
 Writes:
 - `results/summary.csv` — mean PSNR/SSIM/LPIPS per (method, condition)
 - `results/<method>/<condition>/results.csv` — per-image metrics
-- `results/<method>/<condition>/images/` — LR | SR | HR comparison strips
+- `results/<method>/<condition>/images/` — SR-only output PNGs
 
 ---
 
-### 4. Generate figures and tables
+### 4. Reproducing figures and tables
 
 ```bash
-python scripts/make_figures_and_tables.py
+python make_report_assets.py
 ```
 
-**Full options:**
+The universal report-asset script reuses complete evaluation outputs and runs any
+missing evaluations. To generate all assets, first prepare the x16 and noisy LR
+folders, place the required checkpoints, and ensure the test split has been evaluated
+or can be evaluated from the available checkpoints.
+
+**Options:**
 ```bash
-python scripts/make_figures_and_tables.py --results_dir results --log_dir logs  --out_dir figures --methods deep_unfolding gan swinir --skip_qualitative
+python make_report_assets.py --only tables
+python make_report_assets.py --only qual_x8
+python make_report_assets.py --recompute --device cuda
 ```
 
-Writes to `figures/` (created if absent):
+`--only` accepts `all`, `tables`, `figures`, or an individual asset name:
+`hyperparams`, `overview`, `x8`, `noise`, `x16`, `pipeline`, `qual_x8`,
+`qual_noise`, `qual_x16`, `noise_curves`, or `perception_distortion`.
+Use `--recompute` to rerun evaluations needed by the selected assets; `--device`
+accepts `auto`, `cpu`, or `cuda`.
 
-| File | Contents |
-|---|---|
-| `4_1_comparison.png` | Bar chart: PSNR/SSIM/LPIPS for all methods (Exp A) |
-| `4_1_training_curves.png` | Train loss + val loss + val PSNR over epochs |
-| `4_1_gan_losses.png` | Generator and discriminator loss curves (GAN only) |
-| `4_2_noise.png` | Metric vs noise level line plots (Exp B) |
-| `4_3_downscaling.png` | Grouped x8 vs x16 bar charts (Exp C) |
-| `qualitative_<cond>.png` | LR \| SR \| HR grids, one per condition |
-| `results_table.tex` | LaTeX quantitative results table |
+The script writes 200-dpi PNG figures to `figures/`, and LaTeX table fragments to
+`tables/`. Qualitative image IDs can be pinned in
+`report_assets/config.py` under `QUAL_CONFIG`; otherwise the examples are selected
+deterministically by mean PSNR. The tables use `booktabs`; the metric-highlight
+cells additionally require `xcolor` with the `table` option.
 
 ---
 
