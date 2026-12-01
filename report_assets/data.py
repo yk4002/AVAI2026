@@ -356,7 +356,7 @@ def required_conditions(only: str) -> tuple[tuple[str, ...], bool]:
         return ("x8",), False
     if only in ("tables", "figures", "all"):
         return CONDITIONS, only != "tables"
-    if only in ("hyperparams", "overview", "pipeline"):
+    if only in ("hyperparams", "overview"):
         return (), False
     raise ValueError(f"Unknown report asset selector: {only}")
 

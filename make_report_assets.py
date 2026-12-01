@@ -18,7 +18,6 @@ from report_assets.data import (
 from report_assets.figures import (
     make_noise_curves,
     make_perception_distortion,
-    make_pipeline,
     make_qual_noise,
     make_qual_x16,
     make_qual_x8,
@@ -32,7 +31,6 @@ from report_assets.tables import (
 
 LOGGER = logging.getLogger("make_report_assets")
 FIGURE_NAMES = (
-    "pipeline",
     "qual_x8",
     "qual_noise",
     "qual_x16",
@@ -122,8 +120,6 @@ def main() -> None:
         images = ImageStore()
         cases = select_qual_images(images, runs)
 
-    if "pipeline" in figures:
-        make_pipeline(FIGURES_DIR)
     if "qual_x8" in figures:
         if images is None:
             raise RuntimeError("Qualitative assets require image data")

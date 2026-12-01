@@ -69,7 +69,6 @@ complete evaluations are reused; missing evaluations required for the selected
 figure are run automatically.
 
 ```powershell
-python make_report_assets.py --only pipeline
 python make_report_assets.py --only qual_x8
 python make_report_assets.py --only qual_noise
 python make_report_assets.py --only qual_x16

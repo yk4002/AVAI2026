@@ -155,47 +155,17 @@ weights to `checkpoints/swinir_x8/best.pth` (it's a PSNR method → uses `best.p
 
 ---
 
-### 1b. Hyperparameter tuning (sweeps)
+### 1b. Hyperparameter tuning
 
-`sweep.py` launches `train.py` once per value of a hyperparameter (sequentially),
-each into its own `runs/<model>/sweep_<param>_<value>/` folder. The x8 configs are
-currently at **PILOT size** (`total_iters: 1000`); restore the full values (see the
-`# PILOT — finals:` comments in each config) before training finals.
+Train candidate runs directly with `train.py`. Give each candidate a unique `--name`
+and use the overrides below to change its settings. See
+`docs/hyperparameter_tuning_plan.md` for the tuning methodology.
 
-**Deep Unfolding**
-```bash
-# P1 — learning rate
-python scripts/sweep.py --config configs/deep_unfolding_x8.yaml --param lr --values 5e-5 1e-4 2e-4
-# P2 — unrolling depth (also a report ablation)
-python scripts/sweep.py --config configs/deep_unfolding_x8.yaml --param model.n_iter --values 3 5 8
-```
-
-**SwinIR** — the x8 model is pretrained, so there is nothing to sweep for x8. The only
-tunable is the x16 finetune learning rate:
-```bash
-python scripts/sweep.py --config configs/swinir_x16.yaml --param lr --values 5e-5 1e-4 2e-4
-```
-
-**GAN** (adversarial sweep needs longer than 2000 iters to be meaningful; LR sweep is
-more informative at pilot size)
-```bash
-# P1 — adversarial weight
-python scripts/sweep.py --config configs/gan_x8.yaml --param model.loss_weights.adversarial --values 0.001 0.005 0.01
-# P2 (optional) — generator/discriminator LR (pixel pre-training phase)
-python scripts/sweep.py --config configs/gan_x8.yaml --param lr --values 1e-4 2e-4
-```
-
-**Override flags** (used by `sweep.py`, also usable directly on `train.py`):
+**Direct training overrides**:
 `--lr` (sets all LR keys, incl. the GAN's g/d), `--total_iters`, and
 `--set KEY=VALUE` (any dotted config key; a typo errors out). Example:
 ```bash
 python scripts/train.py --config configs/deep_unfolding_x8.yaml --name pilot_lr1e-4 --lr 1e-4 --total_iters 25000
-```
-
-**Compare runs** (read-only; ranks by best val PSNR):
-```bash
-python scripts/compare_runs.py                 # all models
-python scripts/compare_runs.py --model swinir
 ```
 
 **Selecting the GAN (LPIPS + visual on val, NOT PSNR).** The GAN's quality is
@@ -205,16 +175,13 @@ perceptual, so rank it on **val** LPIPS + the saved strips, and evaluate the
 saves the 25 val LR|SR|HR strips to `results/val/<model>/<condition>/images/`:
 ```bash
 python scripts/evaluate.py --split val \
-  --config runs/gan/sweep_adversarial_0.001/config.yaml \
-  --checkpoint runs/gan/sweep_adversarial_0.001/latest.pth --condition x8
+  --config runs/gan/my_candidate/config.yaml \
+  --checkpoint runs/gan/my_candidate/latest.pth --condition x8
 ```
-Do this for each adversarial-weight run, compare val LPIPS, and eyeball the same
-image indices across runs. The same `--split val` + `--condition noise_25` works
-for visual noise-robustness checks. (`--split test`, the default, is for final
-reported numbers only.)
-
-See `docs/hyperparameter_tuning_plan.md` for the full methodology (what to tune per
-model, folder layout, and picking winners — GAN by LPIPS/visual, not PSNR).
+Repeat for each candidate, compare val LPIPS, and inspect the same image indices
+across runs. The same `--split val` + `--condition noise_25` works for visual
+noise-robustness checks. (`--split test`, the default, is for final reported
+numbers only.)
 
 ---
 
@@ -224,15 +191,15 @@ model, folder layout, and picking winners — GAN by LPIPS/visual, not PSNR).
 python scripts/evaluate.py --config configs/deep_unfolding_x8.yaml --checkpoint runs/deep_unfolding/run1/best.pth --condition x8
 ```
 
-> **Use the run's own config when evaluating a `--name`/sweep run.** The `--config`
-> must match the architecture the checkpoint was trained with. Sweeps change the
-> architecture via `--set` (e.g. `model.n_iter`), so the base `configs/*.yaml` may
-> no longer match and you'll get a state_dict shape/key mismatch. Each run saves its
+> **Use the run's own config when evaluating a named run.** The `--config` must
+> match the architecture the checkpoint was trained with. Architecture-changing
+> overrides via `--set` (e.g. `model.n_iter`) mean the base `configs/*.yaml` may no
+> longer match and you'll get a state_dict shape/key mismatch. Each run saves its
 > **effective** config, so point `--config` at that:
 > ```bash
 > python scripts/evaluate.py \
->   --config runs/deep_unfolding/sweep_n_iter_8/config.yaml \
->   --checkpoint runs/deep_unfolding/sweep_n_iter_8/best.pth --condition x8
+>   --config runs/deep_unfolding/my_run/config.yaml \
+>   --checkpoint runs/deep_unfolding/my_run/best.pth --condition x8
 > ```
 > The base `configs/*.yaml` only works when the run used no architecture-changing
 > overrides. (Finals trained without `--name` land in `checkpoints/<model>_<scale>/`
@@ -309,7 +276,7 @@ python make_report_assets.py --recompute --device cuda
 ```
 
 `--only` accepts `all`, `tables`, `figures`, or an individual asset name:
-`hyperparams`, `overview`, `x8`, `noise`, `x16`, `pipeline`, `qual_x8`,
+`hyperparams`, `overview`, `x8`, `noise`, `x16`, `qual_x8`,
 `qual_noise`, `qual_x16`, `noise_curves`, or `perception_distortion`.
 Use `--recompute` to rerun evaluations needed by the selected assets; `--device`
 accepts `auto`, `cpu`, or `cuda`.

@@ -85,7 +85,6 @@ STYLE_PARAMS = {
 }
 
 FIGURE_HEIGHTS_IN = {
-    "pipeline": 3.00,
     "qual_x8": 4.60,
     "qual_noise": 4.25,
     "qual_x16": 4.60,
@@ -97,8 +96,6 @@ FIGURE_LAYOUT = {
     "panel_annotation_fontsize": 7.5,
     "qual_metric_fontsize": 7,
     "qual_header_fontsize": 8,
-    "pipeline_fontsize": 7.5,
-    "pipeline_linewidth": 0.8,
     "grid_alpha": 0.3,
     "qual_wspace": 0.05,
     "qual_hspace": 0.26,

@@ -9,7 +9,6 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.lines import Line2D
-from matplotlib.patches import FancyArrowPatch, FancyBboxPatch
 import numpy as np
 import cv2
 
@@ -65,161 +64,6 @@ def _panel_label(ax: plt.Axes, label: str) -> None:
         fontsize=FIGURE_LAYOUT["panel_label_fontsize"],
         va="bottom",
     )
-
-
-def _draw_node(
-    ax: plt.Axes,
-    position: tuple[float, float, float, float],
-    label: str,
-    facecolor: str,
-    edgecolor: str = "#555555",
-    fontsize: float | None = None,
-) -> None:
-    """Draw a rounded diagram node and centered label."""
-    x, y, width, height = position
-    box = FancyBboxPatch(
-        (x, y),
-        width,
-        height,
-        boxstyle="round,pad=0.012,rounding_size=0.018",
-        linewidth=FIGURE_LAYOUT["pipeline_linewidth"],
-        edgecolor=edgecolor,
-        facecolor=facecolor,
-        transform=ax.transAxes,
-        clip_on=False,
-    )
-    ax.add_patch(box)
-    ax.text(
-        x + width / 2,
-        y + height / 2,
-        label,
-        transform=ax.transAxes,
-        ha="center",
-        va="center",
-        fontsize=fontsize or FIGURE_LAYOUT["pipeline_fontsize"],
-        color="#202020",
-        linespacing=1.15,
-    )
-
-
-def _arrow(
-    ax: plt.Axes,
-    start: tuple[float, float],
-    end: tuple[float, float],
-    color: str = "#555555",
-    linestyle: str = "-",
-    connectionstyle: str = "arc3",
-) -> None:
-    """Draw a light-weight arrow in axes coordinates."""
-    ax.add_patch(
-        FancyArrowPatch(
-            start,
-            end,
-            arrowstyle="-|>",
-            mutation_scale=7,
-            linewidth=FIGURE_LAYOUT["pipeline_linewidth"],
-            color=color,
-            linestyle=linestyle,
-            connectionstyle=connectionstyle,
-            transform=ax.transAxes,
-            clip_on=False,
-        )
-    )
-
-
-def make_pipeline(output_dir: Path = FIGURES_DIR) -> None:
-    """Draw the degradation, model, and metric flow."""
-    fig, ax = plt.subplots(figsize=(TEXT_WIDTH_IN, FIGURE_HEIGHTS_IN["pipeline"]))
-    ax.set_axis_off()
-    ax.set_xlim(0, 1)
-    ax.set_ylim(0, 1)
-
-    hr = (0.025, 0.60, 0.12, 0.20)
-    lr8 = (0.19, 0.60, 0.15, 0.20)
-    condition_nodes = {
-        "clean": (0.41, 0.75, 0.20, 0.14),
-        "noise": (0.41, 0.48, 0.20, 0.16),
-        "x16": (0.41, 0.20, 0.20, 0.15),
-    }
-    method_nodes = {
-        method: (0.68, y, 0.16, 0.12)
-        for method, y in zip(METHODS, (0.78, 0.59, 0.40, 0.21))
-    }
-    sr = (0.88, 0.60, 0.08, 0.20)
-    metrics = (0.39, 0.025, 0.48, 0.14)
-
-    _draw_node(ax, hr, "HR\nreference", "#F2F2F2")
-    _draw_node(ax, lr8, "Provided\nbicubic ×8 LR", "#E6E6E6")
-    _draw_node(ax, condition_nodes["clean"], "Clean ×8", "#F5F5F5")
-    _draw_node(
-        ax,
-        condition_nodes["noise"],
-        "Gaussian noise\nσ = 10, 25, 50",
-        "#F5F5F5",
-    )
-    _draw_node(ax, condition_nodes["x16"], "Bicubic ↓2 → ×16", "#F5F5F5")
-    for method, position in method_nodes.items():
-        _draw_node(
-            ax,
-            position,
-            METHOD_LABELS[method],
-            "#FFFFFF",
-            edgecolor=METHOD_COLORS[method],
-        )
-    _draw_node(ax, sr, "SR", "#E6E6E6")
-    _draw_node(ax, metrics, "PSNR  ·  SSIM  ·  LPIPS     (SR vs HR)", "#F2F2F2")
-
-    _arrow(ax, (hr[0] + hr[2], hr[1] + hr[3] / 2), (lr8[0], lr8[1] + lr8[3] / 2))
-    branch_x = 0.37
-    _arrow(ax, (lr8[0] + lr8[2], lr8[1] + lr8[3] / 2), (branch_x, 0.82))
-    _arrow(ax, (lr8[0] + lr8[2], lr8[1] + lr8[3] / 2), (branch_x, 0.56))
-    _arrow(ax, (lr8[0] + lr8[2], lr8[1] + lr8[3] / 2), (branch_x, 0.275))
-
-    condition_bus_x = 0.64
-    for position in condition_nodes.values():
-        center_y = position[1] + position[3] / 2
-        ax.plot(
-            (position[0] + position[2], condition_bus_x),
-            (center_y, center_y),
-            color="#888888",
-            linewidth=FIGURE_LAYOUT["pipeline_linewidth"],
-            transform=ax.transAxes,
-        )
-    ax.plot((condition_bus_x, condition_bus_x), (0.27, 0.82),
-            color="#888888", linewidth=FIGURE_LAYOUT["pipeline_linewidth"],
-            transform=ax.transAxes)
-    for position in method_nodes.values():
-        center_y = position[1] + position[3] / 2
-        _arrow(ax, (condition_bus_x, center_y), (position[0], center_y))
-
-    model_bus_x = 0.86
-    for position in method_nodes.values():
-        center_y = position[1] + position[3] / 2
-        ax.plot(
-            (position[0] + position[2], model_bus_x),
-            (center_y, center_y),
-            color="#888888",
-            linewidth=FIGURE_LAYOUT["pipeline_linewidth"],
-            transform=ax.transAxes,
-        )
-    ax.plot((model_bus_x, model_bus_x), (0.27, 0.84),
-            color="#888888", linewidth=FIGURE_LAYOUT["pipeline_linewidth"],
-            transform=ax.transAxes)
-    _arrow(ax, (model_bus_x, sr[1] + sr[3] / 2), (sr[0], sr[1] + sr[3] / 2))
-    _arrow(
-        ax,
-        (sr[0] + sr[2] / 2, sr[1]),
-        (metrics[0] + metrics[2] - 0.01, metrics[1] + metrics[3]),
-    )
-    _arrow(
-        ax,
-        (hr[0] + hr[2] / 2, hr[1]),
-        (0.47, metrics[1] + metrics[3]),
-        linestyle="--",
-        connectionstyle="angle3,angleA=-90,angleB=0",
-    )
-
-    _save_figure(fig, "pipeline", output_dir)
 
 
 def _draw_image(ax: plt.Axes, image_rgb: np.ndarray) -> None:
@@ -423,5 +267,5 @@ def make_perception_distortion(
     _save_figure(fig, "perception_distortion", output_dir)
 
 
-METRIC_AXIS_LABELS = ("PSNR (dB)", "SSIM", "LPIPS (lower is better)")
+METRIC_AXIS_LABELS = ("PSNR (dB)", "SSIM", "LPIPS")
 
