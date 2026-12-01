@@ -1,7 +1,8 @@
 # AVAI2026
 COMSM0160 Advanced Visual AI — Single-Image Super-Resolution Coursework
 
-DIV2K Track 1 bicubic ×8. Three methods: deep unfolding, GAN, and SwinIR (official pretrained transformer).
+DIV2K Track 1 bicubic ×8 super-resolution, comparing the Bicubic baseline with
+Deep Unfolding, GAN, and SwinIR (the Transformer method).
 
 ---
 
@@ -9,32 +10,32 @@ DIV2K Track 1 bicubic ×8. Three methods: deep unfolding, GAN, and SwinIR (offic
 
 ```
 AVAI2026/
+├── commands.md       Inference and report-generation commands
 ├── configs/          YAML configs for each model and scale
-├── report_assets/    Report-figure and LaTeX-table generation package
 ├── make_report_assets.py
-├── src/
-│   ├── data/         DIV2K dataset class and degradation utilities
-│   ├── models/       deep_unfolding.py  |  gan.py  |  swinir_official.py
-│   ├── losses/       VGG perceptual loss
-│   ├── metrics/      PSNR, SSIM, LPIPS (Y-channel / AlexNet conventions)
-│   └── utils/        image I/O, checkpointing, logging, seeding
+├── report_assets/    Report-figure and LaTeX-table generation
 ├── scripts/
-│   ├── train.py                  training entry point (all three models)
-│   ├── evaluate.py               evaluate one model on one condition
-│   ├── run_experiments.py        sweep all methods × conditions → summary CSV
-│   └── prepare_x16_lr.py         generate x16 LR images from x8 (run once)
-├── docs/
-│   ├── CONVENTIONS.md            metric and data conventions (cite in report)
-│   └── DATA_SETUP.md             data download and weight pre-caching
-├── report/OUTLINE.md             report writing prompts
-
+│   ├── evaluate.py
+│   ├── prepare_noise_lr.py
+│   ├── prepare_x16_lr.py
+│   ├── run_experiments.py
+│   └── train.py
+├── src/
+│   ├── data/         DIV2K dataset and degradation utilities
+│   ├── losses/       Perceptual loss
+│   ├── metrics/      PSNR, SSIM, and LPIPS
+│   ├── models/       Bicubic, Deep Unfolding, GAN, and SwinIR
+│   └── utils/        Image I/O, checkpointing, logging, and seeding
+└── docs/
+    ├── brief.md
+    └── figures.md
 ```
 
 ---
 
 ## Setup
 
-Use an anaconda environment 
+Use a Conda environment:
 
 ```bash
 cd AVAI2026
@@ -105,7 +106,8 @@ Writes `DIV2K_train_LR_x16/` and `DIV2K_valid_LR_x16/` from the x8 images.
 
 ### 1. Train models (run from project root, e.g. in tmux over SSH)
 
-Use `--name` to label the run. Everything for that run is saved to `runs/<name>/`.
+Use `--name` to label the run. Everything for that run is saved to
+`runs/<model>/<name>/`.
 
 ```bash
 # Experiments A/B — x8 models (SwinIR x8 is pretrained, not trained — see "1a. SwinIR" below)
@@ -158,8 +160,8 @@ weights to `checkpoints/swinir_x8/best.pth` (it's a PSNR method → uses `best.p
 ### 1b. Hyperparameter tuning
 
 Train candidate runs directly with `train.py`. Give each candidate a unique `--name`
-and use the overrides below to change its settings. See
-`docs/hyperparameter_tuning_plan.md` for the tuning methodology.
+and use the overrides below to change its settings. Each run saves its effective
+configuration and training log under `runs/<model>/<name>/`.
 
 **Direct training overrides**:
 `--lr` (sets all LR keys, incl. the GAN's g/d), `--total_iters`, and
@@ -168,18 +170,19 @@ and use the overrides below to change its settings. See
 python scripts/train.py --config configs/deep_unfolding_x8.yaml --name pilot_lr1e-4 --lr 1e-4 --total_iters 25000
 ```
 
-**Selecting the GAN (LPIPS + visual on val, NOT PSNR).** The GAN's quality is
-perceptual, so rank it on **val** LPIPS + the saved strips, and evaluate the
-`latest.pth` (final adversarial model), not `best.pth`. Run `evaluate.py` with
-`--split val` so the test set stays untouched — it prints val PSNR/SSIM/LPIPS and
-saves the 25 val LR|SR|HR strips to `results/val/<model>/<condition>/images/`:
+**Selecting the GAN (LPIPS + visual inspection on validation data).** The GAN's
+quality is perceptual, so compare validation LPIPS and inspect the saved SR
+images. Evaluate `latest.pth` (the final adversarial model), not `best.pth`. Run
+`evaluate.py` with `--split val` so the test set stays untouched; it prints
+validation PSNR/SSIM/LPIPS and saves one SR-only PNG per image to
+`results/val/<model>/<condition>/images/`:
 ```bash
 python scripts/evaluate.py --split val \
   --config runs/gan/my_candidate/config.yaml \
   --checkpoint runs/gan/my_candidate/latest.pth --condition x8
 ```
-Repeat for each candidate, compare val LPIPS, and inspect the same image indices
-across runs. The same `--split val` + `--condition noise_25` works for visual
+Repeat for each candidate, compare validation LPIPS, and inspect the same image
+indices across runs. The same `--split val` + `--condition noise_25` works for visual
 noise-robustness checks. (`--split test`, the default, is for final reported
 numbers only.)
 
@@ -246,7 +249,7 @@ python scripts/run_experiments.py --results_dir results/ --checkpoints_dir check
 
 **Optional flags:**
 ```bash
---methods deep_unfolding gan swinir   # subset of methods (default: all three)
+--methods deep_unfolding gan swinir   # subset of learned methods (default: all four methods)
 --conditions x8 noise_25 x16      # subset of conditions (default: all five)
 ```
 
@@ -283,8 +286,8 @@ accepts `auto`, `cpu`, or `cuda`.
 
 The script writes 200-dpi PNG figures to `figures/`, and LaTeX table fragments to
 `tables/`. Qualitative image IDs can be pinned in
-`report_assets/config.py` under `QUAL_CONFIG`; otherwise the examples are selected
-deterministically by mean PSNR. The tables use `booktabs`; the metric-highlight
+`report_assets/config.py` under `QUAL_CONFIG`; the default is the first sorted
+DIV2K validation image (`0801`). The tables use `booktabs`; the metric-highlight
 cells additionally require `xcolor` with the `table` option.
 
 ---

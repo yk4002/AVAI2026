@@ -1,35 +1,13 @@
-# src/models/deep_unfolding.py
-#
-# Deep Unfolding SR network.
-#
-# Unrolls n_iter iterations of gradient descent on the SR inverse problem:
-#
-#   min_x  ||down(x) - y||²  +  λ R(x)
-#
-# where down(·) is bicubic downsampling and y is the LR image.
-#
-# Each iteration performs two steps:
-#   1. Data step:  x ← x − α_k · up(down(x) − y)
-#      (gradient descent on the data term; up/down are bicubic)
-#   2. Prior step: x ← Denoiser(x)
-#      (a small ResNet CNN that enforces natural image statistics)
-#
-# α_k are learnable per-iteration step sizes (passed through sigmoid to keep
-# them in (0, 1)). Each iteration has its own Denoiser (stage-specific weights).
-#
-# REF: Monga et al., "Algorithm Unrolling: Interpretable, Efficient Deep
-#      Learning for Signal and Image Processing", IEEE Signal Processing
-#      Magazine, 2021.
-#
+# Deep-unrolled super-resolution network.
+# Each stage applies bicubic data consistency followed by a learned CNN prior.
+# Based on Monga et al., IEEE Signal Processing Magazine, 2021.
 from __future__ import annotations
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
 
-# ---------------------------------------------------------------------------
-# Denoiser CNN — small ResNet used as the learned prior
-# ---------------------------------------------------------------------------
+# Denoiser CNN
 
 class _ResBlock(nn.Module):
     def __init__(self, nf: int) -> None:
@@ -78,9 +56,7 @@ class _Denoiser(nn.Module):
         return x + self.tail(self.body(self.head(x)))
 
 
-# ---------------------------------------------------------------------------
 # Main model
-# ---------------------------------------------------------------------------
 
 class DeepUnfoldingNet(nn.Module):
     """Deep Unfolding SR network (gradient descent unrolling).
@@ -106,10 +82,7 @@ class DeepUnfoldingNet(nn.Module):
         # One learnable step size per iteration (α_k)
         self.alphas = nn.Parameter(torch.ones(n_iter) * 0.1)
 
-        # One denoiser per unrolled iteration (stage-specific weights). This is
-        # the canonical algorithm-unrolling form: each iteration is its own
-        # learnable layer, so early stages learn coarse correction and later
-        # stages learn fine refinement (cf. Monga et al. 2021).
+        # Each unrolled stage has its own learned prior.
         self.denoisers = nn.ModuleList([_Denoiser(nf, n_res) for _ in range(n_iter)])
 
     @classmethod

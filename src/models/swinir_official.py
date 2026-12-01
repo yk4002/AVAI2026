@@ -901,7 +901,8 @@ class SwinIR(nn.Module):
         flops += self.upsample.flops()
         return flops
 
-# ============================  Repo pipeline wrapper  ============================
+# Repository-specific SwinIR adapter
+
 class SwinIRModel(SwinIR):
     """Official SwinIR + this repo's interface (from_config + infer).
 
@@ -912,8 +913,8 @@ class SwinIRModel(SwinIR):
 
     @classmethod
     def from_config(cls, cfg: dict) -> "SwinIRModel":
-        # Defaults = SwinIR-M classical SR (matches 001_classicalSR_*_SwinIR-M_x*.pth).
-        # img_size MUST stay 48 for the DIV2K s48 checkpoints (attn_mask buffer shape).
+        # Defaults match the official SwinIR-M classical SR checkpoints.
+        # Keep img_size at 48 to match the DIV2K s48 attention-mask shape.
         return cls(
             upscale=int(cfg.get("scale", cfg.get("upscale", 8))),
             in_chans=int(cfg.get("in_chans", 3)),

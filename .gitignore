@@ -18,6 +18,13 @@ figures/
 wandb/
 submission*.zip
 
+# --- My own files ---
+existing/
+illustrative_previews/
+
+
+
+
 # --- Python ---
 __pycache__/
 *.py[cod]

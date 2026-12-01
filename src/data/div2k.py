@@ -1,5 +1,3 @@
-# src/data/div2k.py
-#
 # DIV2K dataset for super-resolution experiments.
 # Returns (lr, hr) tensor pairs, float32 in [0, 1], RGB, channel-first.
 
@@ -108,7 +106,7 @@ class DIV2KDataset(Dataset):
         self.is_train = split == "train"
         self.augment = augment and self.is_train
 
-        # train/val come from the DIV2K train folders; test from the valid folders.
+        # Train and validation use DIV2K train images; test uses valid images.
         source = "valid" if split == "test" else "train"
         hr_subdir = f"DIV2K_{source}_HR"
         all_hr = _collect_images(self.root / hr_subdir)
@@ -180,7 +178,7 @@ class DIV2KDataset(Dataset):
             ps = self.patch_size
             lr_ps = ps // self.scale
             # Pick the LR crop position first, then derive the HR position as
-            # top_lr * scale so the LR and HR patches correspond EXACTLY. (Picking a
+            # top_lr * scale so the LR and HR patches correspond exactly. (Picking a
             # random HR position and using top_hr // scale misaligns the pair by up
             # to scale-1 pixels — inconsistent supervision that degrades training.)
             max_top_lr = min(h_lr - lr_ps, (h_hr - ps) // self.scale)

@@ -1,8 +1,5 @@
 #!/usr/bin/env python
-# scripts/run_experiments.py
-#
-# Experiment runner: sweeps all three methods across all required conditions
-# (Experiments A, B, C) and aggregates results into a summary table.
+# Run all four methods across the configured conditions and summarize results.
 
 from __future__ import annotations
 
@@ -21,9 +18,7 @@ import yaml
 from scripts.evaluate import evaluate
 
 
-# ---------------------------------------------------------------------------
 # Experiment matrix
-# ---------------------------------------------------------------------------
 
 ALL_METHODS = ["bicubic", "deep_unfolding", "gan", "swinir"]
 
@@ -32,17 +27,17 @@ ALL_CONDITIONS = [
     "noise_5",        # Experiment B — low noise
     "noise_10",       # Experiment B — medium noise
     "noise_25",       # Experiment B — high noise
-    "x16",            # Experiment C - x16 degradation
+    "x16",            # Experiment C: x16 degradation
 ]
 
-# Mapping method names to config files
+# Config files for x8 evaluation
 METHOD_CONFIGS = {
     "deep_unfolding": "configs/deep_unfolding_x8.yaml",
     "gan":            "configs/gan_x8.yaml",
     "swinir":         "configs/swinir_x8.yaml",
 }
 
-# x16 has a unique config (different scale / patch size)
+# x16 uses separate configs for its scale and patch size.
 METHOD_CONFIGS_X16 = {
     "deep_unfolding": "configs/deep_unfolding_x16.yaml",
     "gan":            "configs/gan_x16.yaml",
@@ -68,12 +63,10 @@ def _find_checkpoint(checkpoints_dir: Path, method: str, condition: str) -> Path
             For SwinIR x8 (pretrained, not trained here) place the official
             weights at checkpoints/swinir_x8/best.pth; x16 best.pth comes from
             finetuning via configs/swinir_x16.yaml.
-        GAN → latest.pth
-            best.pth is selected by PSNR, which peaks at the END of the phase-1
-            pixel pre-training, BEFORE adversarial fine-tuning. Using it would
-            discard all the adversarial training and report the pre-trained
-            SRResNet instead of the GAN. The final adversarial generator is
-            latest.pth.
+        GAN → prefer latest.pth, falling back to best.pth if needed.
+            best.pth is selected by validation PSNR and may be saved during
+            either training phase. latest.pth is the final saved checkpoint,
+            including adversarial updates when phase 2 runs.
     """
     scale = "x16" if condition == "x16" else "x8"
     ckpt_dir = checkpoints_dir / f"{method}_{scale}"
@@ -229,9 +222,7 @@ def run_all(
         print(f"{r['method']:<18} {r['condition']:<16} {psnr:>7} {ssim:>7} {lpips:>7} {r['status']}")
 
 
-# ---------------------------------------------------------------------------
-# CLI
-# ---------------------------------------------------------------------------
+# Command-line interface
 
 def _parse_args():
     """Parse command-line arguments for the experiment runner.

@@ -17,8 +17,6 @@ The x16 command creates the x16 LR images from the x8 images. The noise command
 creates the three deterministic noisy x8 LR folders used by the noise
 evaluations.
 
-## I AM HERE !!!!
-
 ## Run inference
 
 Each command evaluates all 100 DIV2K validation images for one method and
@@ -63,6 +61,21 @@ python scripts/evaluate.py --config configs/swinir_x8.yaml --checkpoint checkpoi
 python scripts/evaluate.py --config configs/swinir_x8.yaml --checkpoint checkpoints/swinir_x8/best.pth --condition noise_10
 python scripts/evaluate.py --config configs/swinir_x8.yaml --checkpoint checkpoints/swinir_x8/best.pth --condition noise_25
 python scripts/evaluate.py --config configs/swinir_x16.yaml --checkpoint checkpoints/swinir_x16/best.pth --condition x16
+```
+
+## Run all 20 evaluations
+
+The runner evaluates four methods across the five configured conditions:
+
+```bash
+python scripts/run_experiments.py
+```
+
+To run only selected methods or conditions, pass the corresponding options, for
+example:
+
+```bash
+python scripts/run_experiments.py --methods deep_unfolding --conditions x8 noise_5 noise_10 noise_25
 ```
 
 ## Generate individual report figures

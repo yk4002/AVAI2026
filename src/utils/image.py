@@ -1,7 +1,4 @@
-# src/utils/image.py
-#
-#Functions to help with images
-#
+# Image I/O, tensor conversion, and spatial utilities.
 import cv2
 import numpy as np
 import torch
@@ -9,9 +6,7 @@ import torch.nn.functional as F
 from pathlib import Path
 
 
-# ---------------------------------------------------------------------------
 # Disk I/O
-# ---------------------------------------------------------------------------
 
 def read_image_bgr(path: "Path | str") -> np.ndarray:
     """Read an image from disk as BGR uint8 [H, W, 3] using OpenCV."""
@@ -29,9 +24,7 @@ def write_image_bgr(img_bgr: np.ndarray, path: "Path | str") -> None:
         raise RuntimeError(f"cv2.imwrite failed for: {path}")
 
 
-# ---------------------------------------------------------------------------
 # Tensor conversions
-# ---------------------------------------------------------------------------
 
 def bgr_to_tensor(img_bgr: np.ndarray) -> torch.Tensor:
     """BGR uint8 [H, W, 3]  →  RGB float32 [3, H, W] in [0, 1].
@@ -61,9 +54,7 @@ def bgr_to_y_tensor(img_bgr: np.ndarray) -> torch.Tensor:
     return torch.from_numpy(y).unsqueeze(0)  # [1, H, W]
 
 
-# ---------------------------------------------------------------------------
 # Spatial utilities
-# ---------------------------------------------------------------------------
 
 def shave_border(
     a: torch.Tensor,
@@ -114,9 +105,7 @@ def centre_crop_matching(
     return crop_centre(a, H, W), crop_centre(b, H, W)
 
 
-# ---------------------------------------------------------------------------
-# Padding / unpadding for inference on arbitrary-size images
-# ---------------------------------------------------------------------------
+# Padding and unpadding for inference on arbitrary-size images
 
 def pad_to_multiple(
     x: torch.Tensor,
@@ -156,9 +145,7 @@ def crop_back(
     return x
 
 
-# ---------------------------------------------------------------------------
-# Qualitative strip (LR | SR | HR) for visual inspection
-# ---------------------------------------------------------------------------
+# Qualitative LR | SR | HR strip
 
 def make_strip(lr_bgr: np.ndarray, sr_bgr: np.ndarray, hr_bgr: np.ndarray) -> np.ndarray:
     """Stack LR | SR | HR side-by-side with labels and a border.

@@ -302,7 +302,7 @@ def select_qual_images(
     images: ImageStore,
     x8_runs: Mapping[tuple[str, str], RunMetrics],
 ) -> list[QualImage]:
-    """Select worst, median, and best mean-PSNR examples deterministically."""
+    """Select configured images or PSNR-ranked examples for qualitative figures."""
     configured_ids = QUAL_CONFIG["image_ids"]
     if configured_ids is None:
         mean_scores: list[tuple[float, int]] = []

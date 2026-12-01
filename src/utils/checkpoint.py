@@ -1,5 +1,3 @@
-# src/utils/checkpoint.py
-
 from pathlib import Path
 import torch
 

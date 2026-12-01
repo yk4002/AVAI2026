@@ -1,4 +1,3 @@
-# src/utils/log.py
 import csv
 from pathlib import Path
 from typing import Any, Dict, List, Optional

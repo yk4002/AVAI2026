@@ -85,30 +85,29 @@ STYLE_PARAMS = {
 }
 
 FIGURE_HEIGHTS_IN = {
-    "qual_x8": 4.60,
-    "qual_noise": 4.25,
-    "qual_x16": 4.60,
+    "qual_x8": 4.00,
+    "qual_noise": 10.00,
+    "qual_x16": 4.00,
     "noise_curves": 2.65,
     "perception_distortion": 3.45,
 }
 FIGURE_LAYOUT = {
     "panel_label_fontsize": 9,
     "panel_annotation_fontsize": 7.5,
-    "qual_metric_fontsize": 7,
-    "qual_header_fontsize": 8,
+    "qual_metric_fontsize": 8,
+    "qual_header_fontsize": 9,
     "grid_alpha": 0.3,
     "qual_wspace": 0.05,
-    "qual_hspace": 0.26,
+    "qual_hspace": 0.35,
     "qual_noise_wspace": 0.05,
-    "qual_noise_hspace": 0.24,
+    "qual_noise_hspace": 0.30,
     "noise_legend_y": 1.10,
     "distortion_method_legend_y": 0.98,
 }
 
-# Set image_ids to three DIV2K filename stems to pin the qualitative examples.
-# Otherwise the examples are selected by mean PSNR across the four methods.
+# Use the first sorted DIV2K validation image by default; set one stem to change it.
 QUAL_CONFIG = {
-    "image_ids": None,
-    "image_count": 3,
+    "image_ids": ["0801"],
+    "image_count": 1,
 }
 

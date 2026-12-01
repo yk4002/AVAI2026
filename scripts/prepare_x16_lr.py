@@ -1,9 +1,6 @@
 #!/usr/bin/env python
-# scripts/prepare_x16_lr.py
-#
 # Pre-generate x16 LR images from the official DIV2K x8 LR bicubic images.
 
-#
 from __future__ import annotations
 
 import argparse

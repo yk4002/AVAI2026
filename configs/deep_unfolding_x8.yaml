@@ -24,7 +24,7 @@ training:
   # across all n_iter=5 stages (~5x a plain CNN's activation memory).
   batch_size: 8
   num_workers: 4
-  total_iters: 3000         # PILOT size — finals: 100000
+  total_iters: 3000        
   learning_rate: 0.0001
   lr_scheduler:
     type: "step"

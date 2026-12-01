@@ -1,8 +1,6 @@
 #!/usr/bin/env python
-# scripts/train.py
-#
 # Generic training entry point for AVAI2026 SR experiments.
-# Supports all three models (deep_unfolding, gan, swinir) via YAML configs.
+# Supports the three trainable models (deep_unfolding, gan, swinir) via YAML configs.
 
 from __future__ import annotations
 
@@ -11,7 +9,7 @@ import csv
 import sys
 from pathlib import Path
 
-# Make project root importable
+# Add the repository root to the import path.
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
@@ -30,9 +28,7 @@ from src.data.div2k import DIV2KDataset
 from src.models import build_model
 
 
-# ---------------------------------------------------------------------------
 # Helper functions
-# ---------------------------------------------------------------------------
 
 def _load_yaml(path: str) -> dict:
     """Load config file and return it as a plain dict.
@@ -95,7 +91,7 @@ def _build_loaders(cfg: dict):
 
 
 
-#validation function
+# Validation
 @torch.no_grad()
 def _validate(
     model: nn.Module,
@@ -106,7 +102,7 @@ def _validate(
     criterion=None,
     save_dir=None,
 ) -> dict:
-    """Run the full validation set and return mean loss (if criterion given), PSNR, and SSIM.
+    """Run validation and return mean PSNR, SSIM, optional LPIPS, and optional loss.
 
     If *save_dir* is given, also write an LR|SR|HR strip per validation image
     (overwriting the previous validation's files) for live visual monitoring.
@@ -124,12 +120,12 @@ def _validate(
         lr = batch[0].to(device)
         hr = batch[1].to(device)
 
-        sr = model.infer(lr, scale=scale) #each model has an inference function
+        sr = model.infer(lr, scale=scale)
 
         if criterion is not None:
             total_loss += criterion(sr, hr).item()
 
-        #convert the sr tensors to bgr formats
+        # Convert the SR and HR tensors to BGR for image output.
         sr_bgr = tensor_to_bgr(sr)
         hr_bgr = tensor_to_bgr(hr)
         result = metrics.compute(sr_bgr, hr_bgr, shave=scale)
@@ -149,9 +145,8 @@ def _validate(
             strip = make_strip(tensor_to_bgr(lr_up), sr_bgr, hr_bgr)
             write_image_bgr(strip, save_dir / f"{i:04d}.png")
 
-    model.train() #set back to training mode
+    model.train()
 
-    #calculate the mean
     out = {
         "val/psnr": total_psnr / max(n, 1),
         "val/ssim": total_ssim / max(n, 1),
@@ -208,9 +203,7 @@ def _resolve_interval(tr_cfg: dict, total_iters: int, name: str,
     return max(min(interval, total_iters), min(floor, total_iters), 1)
 
 
-# ---------------------------------------------------------------------------
-# Standard training loop used for the deep unfolding and SwinIR methods
-# ---------------------------------------------------------------------------
+# Standard training loop for Deep Unfolding and SwinIR
 
 def _train_standard(
     model: nn.Module,
@@ -225,11 +218,10 @@ def _train_standard(
     tr_cfg = cfg["training"]
     scale = int(cfg["dataset"]["scale"])
 
-    #adam optimiser
     optimizer = torch.optim.Adam(
         model.parameters(), lr=float(tr_cfg["learning_rate"])
     )
-    # LR scheduler (optional; only applied if configured?)
+    # Configure the scheduler only when a schedule is present.
     scheduler = None
     sched_cfg = tr_cfg.get("lr_scheduler")
     if sched_cfg and sched_cfg.get("type") == "step":
@@ -241,25 +233,24 @@ def _train_standard(
 
     amp_enabled = device.type == "cuda" and bool(tr_cfg.get("mixed_precision", True))
     scaler = torch.cuda.amp.GradScaler(enabled=amp_enabled)
-    criterion = nn.L1Loss() #L1 pixel loss (also matches SwinIR's training objective)
+    criterion = nn.L1Loss()
     metrics = ReferenceMetrics(device=device, use_lpips=False)
 
     ckpt_dir = Path(cfg["output"]["checkpoints"])
 
-    #load val, log and save info from the config
+    # Read the training duration and resolve logging, validation, and save intervals.
     total_iters = int(tr_cfg["total_iters"])
-    # Intervals scale with total_iters (see _resolve_interval); floors keep short
-    # pilots sane. Defaults: log ~200x, validate ~20x, save ~10x over the run.
+    # Intervals scale with total_iters; minimums keep short runs from skipping
+    # logging, validation, or checkpointing.
     log_every  = _resolve_interval(tr_cfg, total_iters, "log",  default_div=200, floor=10)
     val_every  = _resolve_interval(tr_cfg, total_iters, "val",  default_div=20,  floor=50)
     save_every = _resolve_interval(tr_cfg, total_iters, "save", default_div=10,  floor=100)
 
-    #initialise values
     current_iter = 0
     best_psnr = float("-inf")
     running_loss = 0.0
 
-    #code to resume training from latest checkpoint if it gets interrupted
+    # Restore training state when resuming from a checkpoint.
     resume = tr_cfg.get("resume") or cfg.get("resume")
     if resume:
         ckpt = load_checkpoint(resume, device)
@@ -275,7 +266,7 @@ def _train_standard(
 
 
 
-    model.train() #set to train mode
+    model.train()
     pbar = tqdm(total=total_iters, initial=current_iter, desc="Training")
     loader_iter = iter(train_loader)
 
@@ -302,18 +293,16 @@ def _train_standard(
         current_iter += 1
         pbar.update(1)
 
-        #logging
         if current_iter % log_every == 0:
             avg_loss = running_loss / log_every
             running_loss = 0.0
             logger.log(current_iter, {"train/loss": avg_loss})
 
-        #validating
         if current_iter % val_every == 0:
             val_metrics = _validate(model, valid_loader, device, scale, metrics, criterion, save_dir=val_save_dir)
             logger.log(current_iter, val_metrics)
 
-            #updating the pth file if we find a better one
+            # Keep the checkpoint with the best validation PSNR.
             if val_metrics["val/psnr"] > best_psnr:
                 best_psnr = val_metrics["val/psnr"]
                 save_checkpoint(ckpt_dir / "best.pth", {
@@ -326,7 +315,6 @@ def _train_standard(
                 })
                 print(f"  → new best PSNR {best_psnr:.3f} dB — saved best.pth")
 
-        #saving checkpoints
         if current_iter % save_every == 0:
             save_checkpoint(ckpt_dir / "latest.pth", {
                 "iter": current_iter, "best_psnr": best_psnr,
@@ -339,7 +327,7 @@ def _train_standard(
 
 
 
-    # Final save of the pth file after training is done (check that the best possible pth is used)
+    # Save the final model and optimizer state for resuming or final-model evaluation.
     save_checkpoint(ckpt_dir / "latest.pth", {
         "iter": current_iter, "best_psnr": best_psnr,
         "model_state": model.state_dict(),
@@ -355,9 +343,7 @@ def _train_standard(
 
 
 
-# ---------------------------------------------------------------------------
-# Training function for GAN  including discriminator-generator training
-# ---------------------------------------------------------------------------
+# GAN training
 
 def _train_gan(
     model,
@@ -380,8 +366,7 @@ def _train_gan(
         model.discriminator.parameters(), lr=float(tr_cfg["d_learning_rate"])
     )
 
-    # Optional LR decay (opt-in): if no lr_scheduler in config, behaviour is
-    # unchanged. Both G and D share the same schedule, stepped once per iter.
+    # Apply the same optional learning-rate schedule to both optimizers.
     sched_g = sched_d = None
     sched_cfg = tr_cfg.get("lr_scheduler")
     if sched_cfg and sched_cfg.get("type") == "step":
@@ -394,16 +379,14 @@ def _train_gan(
     scaler = torch.cuda.amp.GradScaler(enabled=amp_enabled)
 
     pixel_criterion = nn.L1Loss()
-    metrics = ReferenceMetrics(device=device, use_lpips=True)  # track LPIPS for the GAN (perceptual monitoring)
+    metrics = ReferenceMetrics(device=device, use_lpips=True)
     ckpt_dir = Path(cfg["output"]["checkpoints"])
 
     total_iters = int(tr_cfg["total_iters"])
-    # Default: 70 % pre-training, 30 % adversarial (approximates the paper's 10:1 ratio
-    # under a reduced total budget)
+    # Default to 70% pixel pre-training and 30% adversarial training.
     pretrain_iters = int(tr_cfg.get("pretrain_iters", int(total_iters * 0.7)))
-    # Intervals scale with total_iters (see _resolve_interval); floors keep short
-    # pilots sane. The GAN validates more often (~30x) than the standard loop because
-    # its adversarial phase is only part of the run — more points track the LPIPS dip.
+    # Resolve intervals from the total run length, with a higher validation
+    # frequency to track the adversarial phase.
     log_every  = _resolve_interval(tr_cfg, total_iters, "log",  default_div=200, floor=10)
     val_every  = _resolve_interval(tr_cfg, total_iters, "val",  default_div=30,  floor=50)
     save_every = _resolve_interval(tr_cfg, total_iters, "save", default_div=10,  floor=100)
@@ -444,9 +427,7 @@ def _train_gan(
     loader_iter = iter(train_loader)
 
 
-    # ------------------------------------------------------------------
-    # Phase 1: pixel pre-training — generator only, pure L1 loss
-    # ------------------------------------------------------------------
+    # Phase 1: pixel pre-training with the generator only.
     if current_iter < pretrain_iters:
         pbar.set_description(f"Phase 1 — pixel pre-training (0→{pretrain_iters})")
         while current_iter < pretrain_iters:
@@ -489,14 +470,11 @@ def _train_gan(
                 _save_ckpt(ckpt_dir / "latest.pth")
 
         print(f"\nPhase 1 complete at iter {current_iter} | best PSNR {best_psnr:.3f} dB")
-        # Freeze  end-of-pretraining checkpoint (kept, not overwritten) so you can
-        # resume adversarial tuning from here repeatedly without redoing pretraining.
+        # Preserve the pre-training checkpoint for later adversarial resumes.
         _save_ckpt(ckpt_dir / "pre.pth")
         print(f"  → saved end-of-pretraining checkpoint: {ckpt_dir / 'pre.pth'}")
 
-    # ------------------------------------------------------------------
-    # Phase 2: adversarial training
-    # ------------------------------------------------------------------
+    # Phase 2: adversarial training.
     pbar.set_description(f"Phase 2 — adversarial fine-tuning ({pretrain_iters}→{total_iters})")
     running_g = running_d = running_pixel = 0.0
 
@@ -505,7 +483,7 @@ def _train_gan(
         lr_imgs = batch[0].to(device, non_blocking=True)
         hr_imgs = batch[1].to(device, non_blocking=True)
 
-        # D step
+        # Update the discriminator.
         opt_d.zero_grad(set_to_none=True)
         with torch.cuda.amp.autocast(enabled=amp_enabled):
             with torch.no_grad():
@@ -514,7 +492,7 @@ def _train_gan(
         scaler.scale(d_loss).backward()
         scaler.step(opt_d)
 
-        # G step (pixel + perceptual + adversarial)
+        # Update the generator with pixel, perceptual, and adversarial losses.
         opt_g.zero_grad(set_to_none=True)
         with torch.cuda.amp.autocast(enabled=amp_enabled):
             sr     = model.generator(lr_imgs)
@@ -604,7 +582,7 @@ def _save_loss_plot(log_path: Path, out_path: Path, is_gan: bool) -> None:
     fig, axes = plt.subplots(1, n_cols, figsize=(7 * n_cols, 5))
     fig.suptitle(out_path.parent.name)
 
-    # --- Panel (a): training loss (pixel L1) ---
+    # Panel (a): training loss.
     ax = axes[0]
     if is_gan:
         ti, tv = _series("train/pixel_loss")
@@ -617,7 +595,7 @@ def _save_loss_plot(log_path: Path, out_path: Path, is_gan: bool) -> None:
     ax.set_ylabel("L1 Loss")
     ax.grid(True, alpha=0.25)
 
-    # --- Panel (b): validation PSNR ---
+    # Panel (b): validation PSNR.
     ax = axes[1]
     pi, pv = _series("val/psnr")
     if pi:
@@ -627,7 +605,7 @@ def _save_loss_plot(log_path: Path, out_path: Path, is_gan: bool) -> None:
     ax.set_title("(b) Val PSNR")
     ax.grid(True, alpha=0.25)
 
-    # --- Panel (c): GAN validation LPIPS (lower = better) (maybe dont need this?)
+    # Panel (c): GAN validation LPIPS (lower is better).
     if is_gan:
         ax = axes[2]
         li, lv = _series("val/lpips")
@@ -641,7 +619,7 @@ def _save_loss_plot(log_path: Path, out_path: Path, is_gan: bool) -> None:
         ax.set_title("(c) Val LPIPS (lower = better)")
         ax.grid(True, alpha=0.25)
 
-    # --- Panel (d): GAN adversarial G / D loss (phase 2 only) ---
+    # Panel (d): GAN adversarial generator and discriminator losses.
     if is_gan:
         ax = axes[3]
         gi, gv = _series("train/g_loss")
@@ -675,7 +653,8 @@ def _parse_args():
 
     Returns:
         Parsed :class:`argparse.Namespace` with ``config``, ``name``,
-        ``resume``, ``lr``, ``total_iters``, and ``set`` fields.
+        ``resume``, ``lr``, ``total_iters``, ``set``, and ``save_val_images``
+        fields.
     """
     p = argparse.ArgumentParser(description="Train an SR model for AVAI2026")
     p.add_argument("--config", required=True, help="Path to YAML config file")
@@ -700,7 +679,6 @@ def _parse_args():
     return p.parse_args()
 
 
-#might remove towards the end
 def _apply_overrides(cfg: dict, args) -> list:
     """Apply CLI hyperparameter overrides to *cfg* in place.
 
@@ -800,7 +778,7 @@ def main():
     if args.resume:
         cfg["training"]["resume"] = args.resume
 
-    set_seed(int(cfg["training"].get("seed", 42))) #reproducibility
+    set_seed(int(cfg["training"].get("seed", 42)))
 
     log_dir = Path(cfg["output"]["logs"])
     # Opt-in: overwrite LR|SR|HR strips of the val images each validation.
@@ -840,13 +818,12 @@ def main():
 
     train_loader, valid_loader = _build_loaders(cfg)
 
-    #train based on which model we have
+    # Use the training loop that matches the selected model.
     if model_name == "gan":
         _train_gan(model, train_loader, valid_loader, cfg, device, logger, val_save_dir=val_save_dir)
     else:
         _train_standard(model, train_loader, valid_loader, cfg, device, logger, val_save_dir=val_save_dir)
 
-    # Generate loss plot into the run directory
     log_csv = Path(cfg["output"]["logs"]) / "train_log.csv"
     plot_path = Path(cfg["output"]["logs"]) / "loss_plot.png"
     _save_loss_plot(log_csv, plot_path, is_gan=is_gan)

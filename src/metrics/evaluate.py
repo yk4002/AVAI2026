@@ -1,7 +1,4 @@
-# src/metrics/evaluate.py
-#
-
-#
+# Reference image metrics.
 import numpy as np
 import torch
 from torchmetrics.image import PeakSignalNoiseRatio, StructuralSimilarityIndexMeasure

@@ -1,9 +1,5 @@
-# src/losses/perceptual.py
-
-#
-# Used as the perceptual term in the GAN generator loss.
-# Input must be RGB float32 in [0, 1]; ImageNet normalisation is applied internally.
-#
+# Perceptual feature loss used by the GAN generator.
+# Inputs are RGB float32 in [0, 1]; ImageNet normalization is applied internally.
 import torch
 import torch.nn as nn
 from torchvision.models import vgg19, VGG19_Weights

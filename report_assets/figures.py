@@ -13,7 +13,6 @@ import numpy as np
 import cv2
 
 from report_assets.config import (
-    CONDITION_LABELS,
     CONDITIONS,
     FIGURES_DIR,
     FIGURE_HEIGHTS_IN,
@@ -86,19 +85,24 @@ def _qual_row(
     lr_label: str,
     runs: Mapping[tuple[str, str], RunMetrics],
     images: ImageStore,
-) -> list[tuple[str, np.ndarray]]:
+) -> list[tuple[str, str | None, np.ndarray]]:
     """Load six full-image panels and attach metrics to SR outputs only."""
     hr = images.load_hr(case.image_id)
     lr = _nearest_upsample_lr(images.load_lr(case.image_id, condition), hr.shape)
-    panels = [(f"HR\nDIV2K {case.image_id}", hr), (lr_label, lr)]
+    panels = [
+        ("HR", None, hr),
+        (lr_label, None, lr),
+    ]
     for method in METHODS:
         sr = images.load_sr(method, condition, case.image_index)
         metrics = runs[(method, condition)].per_image[case.image_index]
-        caption = (
-            f"{METHOD_LABELS[method]}\n"
-            f"{metrics['psnr']:.2f} dB / {metrics['lpips']:.4f}"
+        panels.append(
+            (
+                METHOD_LABELS[method],
+                f"{metrics['psnr']:.2f} dB / {metrics['lpips']:.4f}",
+                sr,
+            )
         )
-        panels.append((caption, sr))
     return panels
 
 
@@ -109,27 +113,56 @@ def _make_qual_figure(
     images: ImageStore,
     output_dir: Path,
 ) -> None:
-    """Draw horizontal full-image comparisons, one row per selected case."""
+    """Draw each comparison as a two-row, three-column panel grid."""
     fig, axes = plt.subplots(
-        len(rows),
-        len(METHODS) + 2,
+        len(rows) * 2,
+        3,
         figsize=(TEXT_WIDTH_IN, FIGURE_HEIGHTS_IN[name]),
         squeeze=False,
     )
     for row_index, (case, condition, lr_label) in enumerate(rows):
         panels = _qual_row(case, condition, lr_label, runs, images)
-        for column_index, (caption, image) in enumerate(panels):
-            axis = axes[row_index, column_index]
+        for panel_index, (label, detail, image) in enumerate(panels):
+            axis = axes[
+                row_index * 2 + panel_index // 3,
+                panel_index % 3,
+            ]
             _draw_image(axis, image)
-            axis.set_xlabel(caption, fontsize=FIGURE_LAYOUT["qual_metric_fontsize"])
+            axis.text(
+                0.5,
+                -0.045,
+                label,
+                transform=axis.transAxes,
+                ha="center",
+                va="top",
+                fontsize=FIGURE_LAYOUT["qual_header_fontsize"],
+                fontweight="bold",
+                clip_on=False,
+            )
+            if detail:
+                axis.text(
+                    0.5,
+                    -0.18,
+                    detail,
+                    transform=axis.transAxes,
+                    ha="center",
+                    va="top",
+                    fontsize=FIGURE_LAYOUT["qual_metric_fontsize"],
+                    clip_on=False,
+                )
 
+    noise_figure = name == "qual_noise"
     fig.subplots_adjust(
         left=0.025,
         right=0.99,
-        top=0.92,
-        bottom=0.06,
-        wspace=FIGURE_LAYOUT["qual_wspace"],
-        hspace=FIGURE_LAYOUT["qual_hspace"],
+        top=0.97,
+        bottom=0.08,
+        wspace=FIGURE_LAYOUT[
+            "qual_noise_wspace" if noise_figure else "qual_wspace"
+        ],
+        hspace=FIGURE_LAYOUT[
+            "qual_noise_hspace" if noise_figure else "qual_hspace"
+        ],
     )
     _save_figure(fig, name, output_dir)
 
@@ -140,8 +173,8 @@ def make_qual_x8(
     images: ImageStore,
     output_dir: Path = FIGURES_DIR,
 ) -> None:
-    """Draw full-image x8 comparisons for the selected test images."""
-    rows = [(case, "x8", r"LR ($\times8$)") for case in cases]
+    """Draw full-image x8 comparisons for the selected test image."""
+    rows = [(case, "x8", "LR (x8)") for case in cases]
     _make_qual_figure("qual_x8", rows, runs, images, output_dir)
 
 
@@ -151,8 +184,8 @@ def make_qual_x16(
     images: ImageStore,
     output_dir: Path = FIGURES_DIR,
 ) -> None:
-    """Draw full-image x16 comparisons for the selected test images."""
-    rows = [(case, "x16", r"LR ($\times16$)") for case in cases]
+    """Draw full-image x16 comparisons for the selected test image."""
+    rows = [(case, "x16", "LR (x16)") for case in cases]
     _make_qual_figure("qual_x16", rows, runs, images, output_dir)
 
 
@@ -162,9 +195,9 @@ def make_qual_noise(
     images: ImageStore,
     output_dir: Path = FIGURES_DIR,
 ) -> None:
-    """Draw full-image comparisons for the same image at all noise levels."""
+    """Draw the selected image at all noise levels."""
     rows = [
-        (case, condition, f"Noisy LR {CONDITION_LABELS[condition]}")
+        (case, condition, f"Noisy LR (σ={condition.split('_', 1)[1]})")
         for condition in NOISE_CONDITIONS
     ]
     _make_qual_figure("qual_noise", rows, runs, images, output_dir)

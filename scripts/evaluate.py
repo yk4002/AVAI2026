@@ -1,10 +1,6 @@
 #!/usr/bin/env python
-# scripts/evaluate.py
-#
-# Evaluation script: given a model checkpoint and a test condition,
-# runs inference on the held-out test set (the DIV2K validation images, which
-# are never used for model selection) and writes per-image and mean metrics to
-# a CSV file, plus saves example SR images.
+# Evaluate one model and condition on the selected split. Write per-image
+# metrics to results.csv, mean metrics to results_summary.txt, and SR-only PNGs.
 
 from __future__ import annotations
 
@@ -31,9 +27,7 @@ from src.metrics.evaluate import ReferenceMetrics
 from torch.utils.data import DataLoader
 
 
-# ---------------------------------------------------------------------------
 # Metric computation
-# ---------------------------------------------------------------------------
 
 def _compute_image_metrics(
     sr: torch.Tensor,
@@ -57,9 +51,7 @@ def _compute_image_metrics(
     return metrics.compute(sr_bgr, hr_bgr, shave=scale)
 
 
-# ---------------------------------------------------------------------------
-# Apply a test condition to an LR batch
-# ---------------------------------------------------------------------------
+# Apply an evaluation condition to an LR batch
 
 def _apply_condition(
     lr: torch.Tensor,
@@ -93,13 +85,11 @@ def _apply_condition(
     )
 
 
-# Training still uses make_strip from src/utils/image.py for optional live
-# validation previews. Evaluation saves SR-only images.
+# Training uses make_strip for optional validation previews; evaluation saves
+# SR-only images.
 
 
-# ---------------------------------------------------------------------------
 # Main evaluation function
-# ---------------------------------------------------------------------------
 
 def evaluate(
     cfg: dict,
@@ -114,7 +104,7 @@ def evaluate(
     Args:
         cfg:             Config dict (from YAML).
         checkpoint_path: Path to model checkpoint (.pth).
-        condition:       Test condition string (see module docstring).
+        condition:       Evaluation condition (x8, noise level, or x16).
         output_dir:      Directory to save results CSV and SR images.
         device:          Torch device.
         split:           "test" for final reported numbers (the 100 DIV2K valid
@@ -144,7 +134,7 @@ def evaluate(
     img_dir = output_dir / "images"
     img_dir.mkdir(parents=True, exist_ok=True)
 
-    # --- Load model ---
+    # Load the model.
     model_name = cfg["model"]["name"]
     if "scale" not in cfg["model"]:
         cfg["model"]["scale"] = cfg["dataset"]["scale"]
@@ -167,7 +157,7 @@ def evaluate(
         print(f"Using {model_name} (no checkpoint needed)")
     model.eval()
 
-    # --- Dataset ---
+    # Load the selected dataset split.
     dataset_scale = int(cfg["dataset"]["scale"])
     # "test" = the 100 DIV2K valid images (final reported numbers, never tuned on).
     # "val"  = the 25 held-out train images (hyperparameter tuning / visual QA).
@@ -179,7 +169,7 @@ def evaluate(
     )
     valid_loader = DataLoader(eval_ds, batch_size=1, shuffle=False, num_workers=0)
 
-    # --- Metrics ---
+    # Initialize metric computation.
     metrics = ReferenceMetrics(device=device, use_lpips=True)
 
     rows = []
@@ -208,7 +198,7 @@ def evaluate(
         sr_bgr = tensor_to_bgr(sr)
         write_image_bgr(sr_bgr, img_dir / f"{i:04d}_{model_name}_{condition}_SR.png")
 
-    # --- Write CSV ---
+    # Write per-image results and summary metrics.
     if rows:
         fieldnames = list(rows[0].keys())
         with open(csv_path, "w", newline="") as f:
@@ -233,16 +223,14 @@ def evaluate(
     return csv_path
 
 
-# ---------------------------------------------------------------------------
-# CLI entry point
-# ---------------------------------------------------------------------------
+# Command-line interface
 
 def _parse_args():
     """Parse command-line arguments for the evaluation entry point.
 
     Returns:
         Parsed :class:`argparse.Namespace` with ``config``, ``checkpoint``,
-        ``condition``, and ``results_dir`` fields.
+        ``condition``, ``results_dir``, and ``split`` fields.
     """
     p = argparse.ArgumentParser(description="Evaluate an SR model on DIV2K validation")
     p.add_argument("--config", required=True)

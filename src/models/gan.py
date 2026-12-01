@@ -1,7 +1,4 @@
-# src/models/gan.py
-#
 # SRGAN-based GAN for x8 / x16 super-resolution.
-#
 
 from __future__ import annotations
 
@@ -68,7 +65,7 @@ class Discriminator(nn.Module):
 
 
 
-#Res Block for the generator
+# Generator residual block
 class _SRResBlock(nn.Module):
     """SRGAN residual block: Conv-BN-PReLU-Conv-BN with skip connection."""
 
@@ -86,7 +83,7 @@ class _SRResBlock(nn.Module):
         return x + self.block(x)
 
 
-#Generator
+# Generator
 class SRGenerator(nn.Module):
     """SRGAN generator for x8 (or x{scale}) super-resolution.
 
@@ -146,9 +143,7 @@ class SRGenerator(nn.Module):
         feat1 = self.conv1(x)
         feat = self.conv2(self.body(feat1)) + feat1
         feat = self.upsample(feat)
-        # Bound the output to [0, 1] (SRGAN uses (tanh+1)/2). This keeps fake
-        # images in the same range as real HR, so the discriminator cannot
-        # separate them by pixel range alone — a stronger adversarial signal.
+        # Map tanh output to [0, 1] to match the HR image range.
         return (torch.tanh(self.conv3(feat)) + 1.0) / 2.0
 
     @torch.no_grad()
@@ -157,7 +152,7 @@ class SRGenerator(nn.Module):
         return self.forward(lr).clamp(0.0, 1.0)
 
 
-#define g step and d step separately
+# The training loop updates the generator and discriminator separately.
 
 
 class GANModel(nn.Module):
@@ -194,8 +189,7 @@ class GANModel(nn.Module):
 
         self._pixel_loss = nn.L1Loss()
         self._bce = nn.BCEWithLogitsLoss()
-        # VGGPerceptualLoss is lazy-loaded on first use to avoid downloading
-        # VGG19 weights when the perceptual loss is not needed (e.g. check scripts)
+        # Load VGG on first use to avoid downloading weights when they are not needed.
         self._vgg: VGGPerceptualLoss | None = None
 
     @classmethod
