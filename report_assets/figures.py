@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import math
 from pathlib import Path
 from typing import Mapping, Sequence
 
@@ -35,20 +36,48 @@ from report_assets.metrics import RunMetrics
 LOGGER = logging.getLogger(__name__)
 
 
-def _save_figure(fig: plt.Figure, name: str, output_dir: Path = FIGURES_DIR) -> None:
-    """Save a 200-dpi PNG figure."""
+def _save_figure(
+    fig: plt.Figure,
+    name: str,
+    output_dir: Path = FIGURES_DIR,
+    dpi: int = PNG_PREVIEW_DPI,
+) -> None:
+    """Save a PNG figure at the requested resolution."""
     output_dir.mkdir(parents=True, exist_ok=True)
     fig.set_facecolor("white")
     fig.savefig(
         output_dir / f"{name}.png",
         format="png",
-        dpi=PNG_PREVIEW_DPI,
+        dpi=dpi,
         bbox_inches="tight",
         pad_inches=SAVE_PAD_IN,
         facecolor="white",
     )
     plt.close(fig)
     LOGGER.info("Wrote %s.png", name)
+
+
+def _native_resolution_dpi(fig: plt.Figure) -> int:
+    """Choose a DPI that keeps every displayed image at its source resolution."""
+    fig.set_dpi(PNG_PREVIEW_DPI)
+    fig.canvas.draw()
+    renderer = fig.canvas.get_renderer()
+    required_scale = 1.0
+    for axis in fig.axes:
+        for image in axis.get_images():
+            height, width = image.get_array().shape[:2]
+            bounds = image.get_window_extent(renderer)
+            if bounds.width <= 0 or bounds.height <= 0:
+                raise RuntimeError("Qualitative image has an empty display area")
+            required_scale = max(
+                required_scale,
+                width / bounds.width,
+                height / bounds.height,
+            )
+    return max(
+        PNG_PREVIEW_DPI,
+        math.ceil(PNG_PREVIEW_DPI * required_scale) + 1,
+    )
 
 
 def _panel_label(ax: plt.Axes, label: str) -> None:
@@ -164,7 +193,7 @@ def _make_qual_figure(
             "qual_noise_hspace" if noise_figure else "qual_hspace"
         ],
     )
-    _save_figure(fig, name, output_dir)
+    _save_figure(fig, name, output_dir, dpi=_native_resolution_dpi(fig))
 
 
 def make_qual_x8(
