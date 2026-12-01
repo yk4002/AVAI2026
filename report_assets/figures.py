@@ -75,12 +75,13 @@ def _draw_image(ax: plt.Axes, image_rgb: np.ndarray) -> None:
 def _qual_row(
     case: QualImage,
     condition: str,
+    hr_label: str,
     runs: Mapping[tuple[str, str], RunMetrics],
     images: ImageStore,
 ) -> list[tuple[str, str | None, np.ndarray]]:
     """Load HR and model outputs, attaching metrics to SR panels."""
     hr = images.load_hr(case.image_id)
-    panels = [("HR", None, hr)]
+    panels = [(hr_label, None, hr)]
     for method in METHODS:
         sr = images.load_sr(method, condition, case.image_index)
         metrics = runs[(method, condition)].per_image[case.image_index]
@@ -96,14 +97,14 @@ def _qual_row(
 
 def _make_qual_figure(
     name: str,
-    rows: Sequence[tuple[QualImage, str]],
+    rows: Sequence[tuple[QualImage, str, str]],
     runs: Mapping[tuple[str, str], RunMetrics],
     images: ImageStore,
     output_dir: Path,
 ) -> None:
     """Draw three panels above two centered panels for each comparison."""
     fig = plt.figure(figsize=(TEXT_WIDTH_IN, FIGURE_HEIGHTS_IN[name]))
-    grid = fig.add_gridspec(len(rows) * 2, 6)
+    grid = fig.add_gridspec(len(rows), 1)
     panel_slots = (
         (0, 0, 2),
         (0, 2, 4),
@@ -111,17 +112,26 @@ def _make_qual_figure(
         (1, 1, 3),
         (1, 3, 5),
     )
-    for row_index, (case, condition) in enumerate(rows):
-        panels = _qual_row(case, condition, runs, images)
+    for row_index, (case, condition, hr_label) in enumerate(rows):
+        noise_figure = name == "qual_noise"
+        comparison_grid = grid[row_index].subgridspec(
+            2,
+            6,
+            wspace=FIGURE_LAYOUT[
+                "qual_noise_wspace" if noise_figure else "qual_wspace"
+            ],
+            hspace=FIGURE_LAYOUT["qual_tier_hspace"],
+        )
+        panels = _qual_row(case, condition, hr_label, runs, images)
         for panel_index, (label, detail, image) in enumerate(panels):
             grid_row, start_col, end_col = panel_slots[panel_index]
             axis = fig.add_subplot(
-                grid[row_index * 2 + grid_row, start_col:end_col]
+                comparison_grid[grid_row, start_col:end_col]
             )
             _draw_image(axis, image)
             axis.text(
                 0.5,
-                -0.045,
+                -0.03,
                 label,
                 transform=axis.transAxes,
                 ha="center",
@@ -133,7 +143,7 @@ def _make_qual_figure(
             if detail:
                 axis.text(
                     0.5,
-                    -0.18,
+                    -0.13,
                     detail,
                     transform=axis.transAxes,
                     ha="center",
@@ -142,7 +152,6 @@ def _make_qual_figure(
                     clip_on=False,
                 )
 
-    noise_figure = name == "qual_noise"
     fig.subplots_adjust(
         left=0.025,
         right=0.99,
@@ -165,7 +174,7 @@ def make_qual_x8(
     output_dir: Path = FIGURES_DIR,
 ) -> None:
     """Draw full-image x8 comparisons for the selected test image."""
-    rows = [(case, "x8") for case in cases]
+    rows = [(case, "x8", "HR") for case in cases]
     _make_qual_figure("qual_x8", rows, runs, images, output_dir)
 
 
@@ -176,7 +185,7 @@ def make_qual_x16(
     output_dir: Path = FIGURES_DIR,
 ) -> None:
     """Draw full-image x16 comparisons for the selected test image."""
-    rows = [(case, "x16") for case in cases]
+    rows = [(case, "x16", "HR") for case in cases]
     _make_qual_figure("qual_x16", rows, runs, images, output_dir)
 
 
@@ -188,7 +197,7 @@ def make_qual_noise(
 ) -> None:
     """Draw the selected image at all noise levels."""
     rows = [
-        (case, condition)
+        (case, condition, f"HR (σ={condition.split('_', 1)[1]})")
         for condition in NOISE_CONDITIONS
     ]
     _make_qual_figure("qual_noise", rows, runs, images, output_dir)

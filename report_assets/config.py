@@ -99,6 +99,7 @@ FIGURE_LAYOUT = {
     "grid_alpha": 0.3,
     "qual_wspace": 0.05,
     "qual_hspace": 0.35,
+    "qual_tier_hspace": 0.24,
     "qual_noise_wspace": 0.05,
     "qual_noise_hspace": 0.30,
     "noise_legend_y": 1.10,
