@@ -108,7 +108,7 @@ FIGURE_LAYOUT = {
 
 # Use the first sorted DIV2K validation image by default; set one stem to change it.
 QUAL_CONFIG = {
-    "image_ids": ["0801"],
+    "image_ids": ["0829"],
     "image_count": 1,
 }
 
