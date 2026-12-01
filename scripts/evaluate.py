@@ -249,7 +249,7 @@ def _parse_args():
     p.add_argument("--checkpoint", default=None,
                    help="Path to model checkpoint (.pth). Omit for bicubic baseline.")
     p.add_argument("--condition", required=True,
-                   help="x8 | noise_10 | noise_25 | noise_50 | x16")
+                   help="x8 | noise_5 | noise_10 | noise_25 | x16")
     p.add_argument("--results_dir", default="results",
                    help="Base output directory; outputs go to <results_dir>/<model>/<condition>/ (default: results)")
     p.add_argument("--split", default="test", choices=["test", "val"],

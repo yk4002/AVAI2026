@@ -13,9 +13,9 @@ FIGURES_DIR = ROOT / "figures"
 TABLES_DIR = ROOT / "tables"
 
 METHODS = ("bicubic", "deep_unfolding", "gan", "swinir")
-CONDITIONS = ("x8", "noise_10", "noise_25", "noise_50", "x16")
-NOISE_CONDITIONS = ("noise_10", "noise_25", "noise_50")
-NOISE_SIGMAS = (0, 10, 25, 50)
+CONDITIONS = ("x8", "noise_5", "noise_10", "noise_25", "x16")
+NOISE_CONDITIONS = ("noise_5", "noise_10", "noise_25")
+NOISE_SIGMAS = (0, 5, 10, 25)
 METRICS = ("psnr", "ssim", "lpips")
 IMAGE_EXTENSIONS = frozenset({".png", ".jpg", ".jpeg"})
 EXPECTED_TEST_IMAGES = 100
@@ -46,9 +46,9 @@ METHOD_LINESTYLES = {
 }
 CONDITION_LABELS = {
     "x8": r"$\times8$",
+    "noise_5": r"$\sigma=5$",
     "noise_10": r"$\sigma=10$",
     "noise_25": r"$\sigma=25$",
-    "noise_50": r"$\sigma=50$",
     "x16": r"$\times16$",
 }
 TEXT_WIDTH_IN = 6.27

@@ -17,7 +17,7 @@ from src.data.degradation import add_gaussian_noise
 from src.utils.image import bgr_to_tensor, tensor_to_bgr, write_image_bgr
 
 
-NOISE_LEVELS = (10, 25, 50)
+NOISE_LEVELS = (5, 10, 25)
 
 
 def _process_images(source_dir: Path, output_dirs: dict[int, Path]) -> None:

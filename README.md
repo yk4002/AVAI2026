@@ -215,9 +215,9 @@ python scripts/prepare_noise_lr.py --data_root data
 ```
 
 ```bash
+python scripts/evaluate.py --config configs/deep_unfolding_x8.yaml --checkpoint runs/deep_unfolding/run1/best.pth --condition noise_5
 python scripts/evaluate.py --config configs/deep_unfolding_x8.yaml --checkpoint runs/deep_unfolding/run1/best.pth --condition noise_10
 python scripts/evaluate.py --config configs/deep_unfolding_x8.yaml --checkpoint runs/deep_unfolding/run1/best.pth --condition noise_25
-python scripts/evaluate.py --config configs/deep_unfolding_x8.yaml --checkpoint runs/deep_unfolding/run1/best.pth --condition noise_50
 ```
 
 Outputs go to `results/<model>/<condition>/` automatically. Override the base with `--results_dir`.
@@ -227,9 +227,9 @@ Outputs go to `results/<model>/<condition>/` automatically. Override the base wi
 | Value | Description |
 |---|---|
 | `x8` | Clean LR bicubic ×8 (Experiment A) |
+| `noise_5` | LR + Gaussian noise σ=5/255 (Experiment B) |
 | `noise_10` | LR + Gaussian noise σ=10/255 (Experiment B) |
 | `noise_25` | LR + Gaussian noise σ=25/255 (Experiment B) |
-| `noise_50` | LR + Gaussian noise σ=50/255 (Experiment B) |
 | `x16` | x8 LR further downscaled ×2 → x16 (Experiment C) |
 
 Writes:

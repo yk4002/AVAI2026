@@ -29,9 +29,9 @@ ALL_METHODS = ["bicubic", "deep_unfolding", "gan", "swinir"]
 
 ALL_CONDITIONS = [
     "x8",   # Experiment A
-    "noise_10",       # Experiment B — low noise
-    "noise_25",       # Experiment B — medium noise
-    "noise_50",       # Experiment B — high noise
+    "noise_5",        # Experiment B — low noise
+    "noise_10",       # Experiment B — medium noise
+    "noise_25",       # Experiment B — high noise
     "x16",            # Experiment C - x16 degradation
 ]
 

@@ -327,9 +327,9 @@ def write_noise_table(
     lines = [
         r"\begin{tabular}{lccc ccc ccc}",
         r"\toprule",
-        r" & \multicolumn{3}{c}{$\sigma=10$} & "
-        r"\multicolumn{3}{c}{$\sigma=25$} & "
-        r"\multicolumn{3}{c}{$\sigma=50$} \\",
+        r" & \multicolumn{3}{c}{$\sigma=5$} & "
+        r"\multicolumn{3}{c}{$\sigma=10$} & "
+        r"\multicolumn{3}{c}{$\sigma=25$} \\",
         r"\cmidrule(lr){2-4}\cmidrule(lr){5-7}\cmidrule(lr){8-10}",
         r"Method & PSNR $\uparrow$ & SSIM $\uparrow$ & LPIPS $\downarrow$ & "
         r"PSNR $\uparrow$ & SSIM $\uparrow$ & LPIPS $\downarrow$ & "
@@ -338,7 +338,7 @@ def write_noise_table(
     ]
     for method in TABLE_METHOD_ORDER:
         cells = []
-        for condition in ("noise_10", "noise_25", "noise_50"):
+        for condition in ("noise_5", "noise_10", "noise_25"):
             cells.extend(
                 _metric_row(runs, condition, metric, include_std=False)[method][1]
                 for metric in ("psnr", "ssim", "lpips")
