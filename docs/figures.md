@@ -18,9 +18,9 @@ Evaluation results are stored under `results/<method>/<condition>/`.
 
 | File | Contents |
 |---|---|
-| `figures/qual_x8.png` | One full-image x8 comparison: HR, nearest-upsampled LR, and the four method outputs, arranged in a 2×3 grid. |
-| `figures/qual_noise.png` | The same image at noise levels 5, 10, and 25. Each level has HR, noisy LR, and the four method outputs in a 2×3 grid. |
-| `figures/qual_x16.png` | One full-image x16 comparison: HR, nearest-upsampled LR, and the four method outputs, arranged in a 2×3 grid. |
+| `figures/qual_x8.png` | One full-image x8 comparison: HR and the four method outputs, arranged as three panels above two centered panels. |
+| `figures/qual_noise.png` | The same image at noise levels 5, 10, and 25. Each level shows HR and the four method outputs, arranged as three panels above two centered panels. |
+| `figures/qual_x16.png` | One full-image x16 comparison: HR and the four method outputs, arranged as three panels above two centered panels. |
 | `figures/noise_curves.png` | PSNR, SSIM, and LPIPS across sigma values 0, 5, 10, and 25 for all methods. Sigma 0 uses clean x8 results. |
 | `figures/perception_distortion.png` | One point per method for clean x8, with mean PSNR against mean LPIPS. |
 

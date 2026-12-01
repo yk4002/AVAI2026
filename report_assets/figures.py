@@ -10,7 +10,6 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.lines import Line2D
 import numpy as np
-import cv2
 
 from report_assets.config import (
     CONDITIONS,
@@ -73,26 +72,15 @@ def _draw_image(ax: plt.Axes, image_rgb: np.ndarray) -> None:
     ax.set_frame_on(False)
 
 
-def _nearest_upsample_lr(lr_rgb: np.ndarray, hr_shape: tuple[int, ...]) -> np.ndarray:
-    """Upsample LR for side-by-side display at the HR panel dimensions."""
-    height, width = hr_shape[:2]
-    return cv2.resize(lr_rgb, (width, height), interpolation=cv2.INTER_NEAREST)
-
-
 def _qual_row(
     case: QualImage,
     condition: str,
-    lr_label: str,
     runs: Mapping[tuple[str, str], RunMetrics],
     images: ImageStore,
 ) -> list[tuple[str, str | None, np.ndarray]]:
-    """Load six full-image panels and attach metrics to SR outputs only."""
+    """Load HR and model outputs, attaching metrics to SR panels."""
     hr = images.load_hr(case.image_id)
-    lr = _nearest_upsample_lr(images.load_lr(case.image_id, condition), hr.shape)
-    panels = [
-        ("HR", None, hr),
-        (lr_label, None, lr),
-    ]
+    panels = [("HR", None, hr)]
     for method in METHODS:
         sr = images.load_sr(method, condition, case.image_index)
         metrics = runs[(method, condition)].per_image[case.image_index]
@@ -108,25 +96,28 @@ def _qual_row(
 
 def _make_qual_figure(
     name: str,
-    rows: Sequence[tuple[QualImage, str, str]],
+    rows: Sequence[tuple[QualImage, str]],
     runs: Mapping[tuple[str, str], RunMetrics],
     images: ImageStore,
     output_dir: Path,
 ) -> None:
-    """Draw each comparison as a two-row, three-column panel grid."""
-    fig, axes = plt.subplots(
-        len(rows) * 2,
-        3,
-        figsize=(TEXT_WIDTH_IN, FIGURE_HEIGHTS_IN[name]),
-        squeeze=False,
+    """Draw three panels above two centered panels for each comparison."""
+    fig = plt.figure(figsize=(TEXT_WIDTH_IN, FIGURE_HEIGHTS_IN[name]))
+    grid = fig.add_gridspec(len(rows) * 2, 6)
+    panel_slots = (
+        (0, 0, 2),
+        (0, 2, 4),
+        (0, 4, 6),
+        (1, 1, 3),
+        (1, 3, 5),
     )
-    for row_index, (case, condition, lr_label) in enumerate(rows):
-        panels = _qual_row(case, condition, lr_label, runs, images)
+    for row_index, (case, condition) in enumerate(rows):
+        panels = _qual_row(case, condition, runs, images)
         for panel_index, (label, detail, image) in enumerate(panels):
-            axis = axes[
-                row_index * 2 + panel_index // 3,
-                panel_index % 3,
-            ]
+            grid_row, start_col, end_col = panel_slots[panel_index]
+            axis = fig.add_subplot(
+                grid[row_index * 2 + grid_row, start_col:end_col]
+            )
             _draw_image(axis, image)
             axis.text(
                 0.5,
@@ -174,7 +165,7 @@ def make_qual_x8(
     output_dir: Path = FIGURES_DIR,
 ) -> None:
     """Draw full-image x8 comparisons for the selected test image."""
-    rows = [(case, "x8", "LR (x8)") for case in cases]
+    rows = [(case, "x8") for case in cases]
     _make_qual_figure("qual_x8", rows, runs, images, output_dir)
 
 
@@ -185,7 +176,7 @@ def make_qual_x16(
     output_dir: Path = FIGURES_DIR,
 ) -> None:
     """Draw full-image x16 comparisons for the selected test image."""
-    rows = [(case, "x16", "LR (x16)") for case in cases]
+    rows = [(case, "x16") for case in cases]
     _make_qual_figure("qual_x16", rows, runs, images, output_dir)
 
 
@@ -197,7 +188,7 @@ def make_qual_noise(
 ) -> None:
     """Draw the selected image at all noise levels."""
     rows = [
-        (case, condition, f"Noisy LR (σ={condition.split('_', 1)[1]})")
+        (case, condition)
         for condition in NOISE_CONDITIONS
     ]
     _make_qual_figure("qual_noise", rows, runs, images, output_dir)
