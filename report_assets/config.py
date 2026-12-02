@@ -16,6 +16,13 @@ METHODS = ("bicubic", "deep_unfolding", "gan", "swinir")
 CONDITIONS = ("x8", "noise_5", "noise_10", "noise_25", "x16")
 NOISE_CONDITIONS = ("noise_5", "noise_10", "noise_25")
 NOISE_SIGMAS = (0, 5, 10, 25)
+QUAL_NOISE_SIGMA = 10
+QUAL_NOISE_CONDITION = f"noise_{QUAL_NOISE_SIGMA}"
+if QUAL_NOISE_CONDITION not in NOISE_CONDITIONS:
+    raise ValueError(
+        f"QUAL_NOISE_SIGMA must be one of "
+        f"{tuple(condition.removeprefix('noise_') for condition in NOISE_CONDITIONS)}"
+    )
 METRICS = ("psnr", "ssim", "lpips")
 IMAGE_EXTENSIONS = frozenset({".png", ".jpg", ".jpeg"})
 EXPECTED_TEST_IMAGES = 100
@@ -86,7 +93,7 @@ STYLE_PARAMS = {
 
 FIGURE_HEIGHTS_IN = {
     "qual_x8": 4.00,
-    "qual_noise": 10.00,
+    "qual_noise": 4.00,
     "qual_x16": 4.00,
     "noise_curves": 2.65,
     "perception_distortion": 3.45,
@@ -100,8 +107,6 @@ FIGURE_LAYOUT = {
     "qual_wspace": 0.05,
     "qual_hspace": 0.35,
     "qual_tier_hspace": 0.24,
-    "qual_noise_wspace": 0.05,
-    "qual_noise_hspace": 0.30,
     "noise_legend_y": 1.10,
     "distortion_method_legend_y": 0.98,
 }

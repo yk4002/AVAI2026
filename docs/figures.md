@@ -19,7 +19,7 @@ Evaluation results are stored under `results/<method>/<condition>/`.
 | File | Contents |
 |---|---|
 | `figures/qual_x8.png` | One full-image x8 comparison: HR and the four method outputs, arranged as three panels above two centered panels. |
-| `figures/qual_noise.png` | The same image at noise levels 5, 10, and 25. Each level shows HR and the four method outputs, arranged as three panels above two centered panels. |
+| `figures/qual_noise.png` | One noisy x8 comparison: HR and the four method outputs, arranged as three panels above two centered panels. The noise level is set by `QUAL_NOISE_SIGMA` in `report_assets/config.py` (default: 10). |
 | `figures/qual_x16.png` | One full-image x16 comparison: HR and the four method outputs, arranged as three panels above two centered panels. |
 | `figures/noise_curves.png` | PSNR, SSIM, and LPIPS across sigma values 0, 5, 10, and 25 for all methods. Sigma 0 uses clean x8 results. |
 | `figures/perception_distortion.png` | One point per method for clean x8, with mean PSNR against mean LPIPS. |
@@ -65,10 +65,11 @@ not automatically invalidated when a checkpoint or input image changes.
 
 ## Selecting qualitative images
 
-`QUAL_CONFIG` in `report_assets/config.py` defaults to the first sorted DIV2K
-validation image (`0801`). Set `image_ids` to one filename stem to choose a
-different image. The same image is used for x8, all three noise levels, and x16.
-Selected IDs are logged.
+`QUAL_CONFIG` in `report_assets/config.py` selects the image used for
+qualitative figures. Set `image_ids` to a filename stem to choose a different
+image. The same image is used for x8, the configured qual-noise level, and x16.
+Set `QUAL_NOISE_SIGMA` to 5, 10, or 25 to change the noise level in
+`qual_noise.png`. Selected IDs are logged.
 
 Use `--only` to generate a subset:
 

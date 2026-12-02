@@ -24,6 +24,7 @@ from report_assets.config import (
     METHODS,
     METRICS,
     NOISE_CONDITIONS,
+    QUAL_NOISE_CONDITION,
     NOISE_SIGMAS,
     PANEL_LABELS,
     PNG_PREVIEW_DPI,
@@ -142,13 +143,10 @@ def _make_qual_figure(
         (1, 3, 5),
     )
     for row_index, (case, condition, hr_label) in enumerate(rows):
-        noise_figure = name == "qual_noise"
         comparison_grid = grid[row_index].subgridspec(
             2,
             6,
-            wspace=FIGURE_LAYOUT[
-                "qual_noise_wspace" if noise_figure else "qual_wspace"
-            ],
+            wspace=FIGURE_LAYOUT["qual_wspace"],
             hspace=FIGURE_LAYOUT["qual_tier_hspace"],
         )
         panels = _qual_row(case, condition, hr_label, runs, images)
@@ -186,12 +184,8 @@ def _make_qual_figure(
         right=0.99,
         top=0.97,
         bottom=0.08,
-        wspace=FIGURE_LAYOUT[
-            "qual_noise_wspace" if noise_figure else "qual_wspace"
-        ],
-        hspace=FIGURE_LAYOUT[
-            "qual_noise_hspace" if noise_figure else "qual_hspace"
-        ],
+        wspace=FIGURE_LAYOUT["qual_wspace"],
+        hspace=FIGURE_LAYOUT["qual_hspace"],
     )
     _save_figure(fig, name, output_dir, dpi=_native_resolution_dpi(fig))
 
@@ -224,11 +218,9 @@ def make_qual_noise(
     images: ImageStore,
     output_dir: Path = FIGURES_DIR,
 ) -> None:
-    """Draw the selected image at all noise levels."""
-    rows = [
-        (case, condition, f"HR (σ={condition.split('_', 1)[1]})")
-        for condition in NOISE_CONDITIONS
-    ]
+    """Draw the selected image at the configured noise level."""
+    sigma = QUAL_NOISE_CONDITION.split("_", 1)[1]
+    rows = [(case, QUAL_NOISE_CONDITION, f"HR (σ={sigma})")]
     _make_qual_figure("qual_noise", rows, runs, images, output_dir)
 
 
@@ -257,7 +249,6 @@ def make_noise_curves(
                 x_values,
                 y_values,
                 color=METHOD_COLORS[method],
-                marker=METHOD_MARKERS[method],
                 linestyle=METHOD_LINESTYLES[method],
                 label=METHOD_LABELS[method],
             )

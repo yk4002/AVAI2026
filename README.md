@@ -286,9 +286,10 @@ accepts `auto`, `cpu`, or `cuda`.
 
 The script writes 200-dpi PNG figures to `figures/`, and LaTeX table fragments to
 `tables/`. Qualitative image IDs can be pinned in
-`report_assets/config.py` under `QUAL_CONFIG`; the default is the first sorted
-DIV2K validation image (`0801`). The tables use `booktabs`; the metric-highlight
-cells additionally require `xcolor` with the `table` option.
+`report_assets/config.py` under `QUAL_CONFIG`. The qual-noise figure's single
+noise level is set by `QUAL_NOISE_SIGMA` in the same file (5, 10, or 25).
+The tables use `booktabs`; the metric-highlight cells additionally require
+`xcolor` with the `table` option.
 
 ---
 

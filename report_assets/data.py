@@ -21,6 +21,7 @@ from report_assets.config import (
     IMAGE_EXTENSIONS,
     METHODS,
     NOISE_CONDITIONS,
+    QUAL_NOISE_CONDITION,
     QUAL_CONFIG,
     RESULTS_DIR,
     SUMMARY_TOLERANCE,
@@ -345,7 +346,7 @@ def required_conditions(only: str) -> tuple[tuple[str, ...], bool]:
     if only == "noise":
         return NOISE_CONDITIONS, False
     if only == "qual_noise":
-        return ("x8", *NOISE_CONDITIONS), True
+        return ("x8", QUAL_NOISE_CONDITION), True
     if only == "x16":
         return ("x8", "x16"), False
     if only == "qual_x16":
