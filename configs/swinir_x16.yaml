@@ -1,26 +1,19 @@
-# SwinIR-M classical SR (x16) — FINETUNED from the official x8 weights.
-#
-# No official x16 model exists, so we warm-start from the x8 checkpoint: the whole
-# body (conv_first, 6 RSTBs, conv_after_body, conv_before_upsample, conv_last) and
-# the first three upsample stages transfer; only the 4th upsample stage (the extra
-# x2 needed for x16) is randomly initialised, then finetuned.
-#
-# PREREQUISITES:
-#   1. python scripts/prepare_x16_lr.py        # make the x16 LR images
-#   2. download the x8 weights and point model.init_from at them (below)
-# RUN:
+# SwinIR-M classical SR (x16): fine-tuned from the official x8 weights.
+# There is no official x16 model, so we warm-start from x8 (model.init_from below):
+# everything transfers except the extra upsample stage, which is trained from scratch.
+# Run prepare_x16_lr.py first, then:
 #   python scripts/train.py --config configs/swinir_x16.yaml --name finetune_x16
 
 dataset:
   root: "data"
   scale: 16
-  patch_size: 256        # HR patch; LR = 256/16 = 16 (divisible by window 8)
+  patch_size: 256        # HR crop; LR = 256/16 = 16px
   patches_per_epoch: 4000
 
 model:
   name: "swinir"
   scale: 16
-  img_size: 48           # keep 48 so buffers match the x8 weights on warm-start
+  img_size: 48           # keep 48 so buffers match the x8 weights
   window_size: 8
   img_range: 1.0
   embed_dim: 180
@@ -29,7 +22,7 @@ model:
   mlp_ratio: 2.0
   upsampler: "pixelshuffle"
   resi_connection: "1conv"
-  # x8 weights to warm-start from (partial load; only the extra upsample stage is fresh):
+  # x8 weights to warm-start from (partial load):
   init_from: "checkpoints/swinir_x8/001_classicalSR_DIV2K_s48w8_SwinIR-M_x8.pth"
 
 training:
@@ -37,17 +30,16 @@ training:
   seed: 42
   batch_size: 4
   num_workers: 4
-  total_iters: 1000          # finetuning from a strong init converges fast
-  learning_rate: 0.0001       # low LR for finetuning a pretrained model
+  total_iters: 1000           # fine-tuning from a strong init converges fast
+  learning_rate: 0.0001       # low LR for fine-tuning
   lr_scheduler:
     type: "step"
-    step_fraction: 0.5         # halve LR at the midpoint; scales with --total_iters
+    step_fraction: 0.5        # halve LR at the midpoint
     gamma: 0.5
-  # Log/val/checkpoint intervals auto-scale with total_iters (see _resolve_interval);
-  # set an absolute <name>_every to override. Floors keep short pilots sane.
-  log_every_div: 200       # log ~200x over the run (floor 10 iters)
-  val_every_div: 20        # validate ~20x — enough to catch best.pth (floor 50)
-  save_every_div: 10       # save latest.pth ~10x for crash recovery (floor 100)
+  # log/val/save intervals auto-scale with total_iters; _div = how many times over the run.
+  log_every_div: 200
+  val_every_div: 20
+  save_every_div: 10
   resume: null
   mixed_precision: false       # SwinIR trains in fp32
 

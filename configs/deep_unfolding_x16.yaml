@@ -1,12 +1,10 @@
-# Experiment C: x16 upscaling (x8 LR downscaled by a further ×2).
-# Train from scratch; same architecture, scale=16 injected automatically.
+# Experiment C: x16 deep unfolding, trained from scratch.
+# Run prepare_x16_lr.py first to create the x16 LR images.
 
 dataset:
   root: "data"
   scale: 16
-  # Same modelling/fairness choice as x8: constant 16px LR patch (HR grows to 256 at
-  # x16), matched to the GAN at x16. Keeping LR at 16px avoids an 8px crop and keeps
-  # SwinIR window-compatible — this is not a memory decision.
+  # Constant 16px LR patch across scales (HR grows to 256 at x16), matched to the GAN.
   patch_size: 256   # HR crop; LR = 256/16 = 16px (same LR as x8)
   patches_per_epoch: 4000
 
@@ -18,26 +16,24 @@ model:
   nf: 64
   n_res: 8
 
-  
+
 training:
   device: "cuda"
   seed: 42
-  # Halved from x8 (8 -> 4) purely out of memory necessity: the 256^2 HR patch is 4x
-  # the pixels of x8 and deep unfolding runs at HR resolution x5 iterations. A memory
-  # limit, not a fairness/learning choice (batch size does not affect the comparison).
+  # Halved from x8 out of memory necessity (256^2 HR patch, run at HR across n_iter stages),
+  # not a fairness choice.
   batch_size: 4
   num_workers: 4
   total_iters: 5000
   learning_rate: 0.0002
   lr_scheduler:
     type: "step"
-    step_fraction: 0.5     # halve LR at the midpoint; scales with total_iters (incl. --total_iters)
+    step_fraction: 0.5     # halve LR at the midpoint
     gamma: 0.5
-  # Log/val/checkpoint intervals auto-scale with total_iters (see _resolve_interval);
-  # set an absolute <name>_every to override. Floors keep short pilots sane.
-  log_every_div: 200       # log ~200x over the run (floor 10 iters)
-  val_every_div: 20        # validate ~20x — enough to catch best.pth (floor 50)
-  save_every_div: 10       # save latest.pth ~10x for crash recovery (floor 100)
+  # log/val/save intervals auto-scale with total_iters; _div = how many times over the run.
+  log_every_div: 200
+  val_every_div: 20
+  save_every_div: 10
   resume:  null
   mixed_precision: true
 

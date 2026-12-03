@@ -1,45 +1,40 @@
 dataset:
   root: "data"
   scale: 8
-  # Patch size is a modelling/fairness choice, not a memory one: constant 16px LR across
-  # scales (HR = 16*scale), matched to deep unfolding at each scale so both see the same
-  # input. The 128px HR crop sits in the SRGAN/ESRGAN 96-128px range and stays SwinIR-compatible.
+  # Constant 16px LR patch across scales (matched to deep unfolding), a fairness choice
+  # rather than a memory one. 128px HR sits in the SRGAN range.
   patch_size: 128   # HR crop; LR = 128/8 = 16px
   patches_per_epoch: 4000
 
 training:
   device: "cuda"
   seed: 42
-  # Batch size is memory-limited, not a fairness control. 16 follows SRGAN (Ledig et al.);
-  # discriminators train more stably with a larger batch. Larger than deep unfolding's
-  # because the generator is a plain CNN (no HR-resolution / unrolled-memory penalty).
+  # Memory-limited, not a fairness control. 16 follows SRGAN; larger than deep unfolding's
+  # because the generator is a plain CNN.
   batch_size: 16    # reduce if OOM (D runs on full HR)
   num_workers: 4
-  total_iters: 20000       # Extend the adversarial phase
-                           # later by resuming from pre.pth with a larger --total_iters.
-  pretrain_iters: 18000    # Phase 1 pixel pre-training. pre.pth is frozen at this iter, so you
-                           # can re-run / lengthen the adversarial phase cheaply (keep this <= 17000).
+  total_iters: 20000       # pretrain + adversarial; lengthen the adversarial phase later
+                           # by resuming from pre.pth with a larger --total_iters.
+  pretrain_iters: 18000    # Phase 1 pixel pre-training; pre.pth is frozen here so the
+                           # adversarial phase can be re-run / lengthened cheaply.
   g_learning_rate: 0.0001
   d_learning_rate: 0.0001
-  # Constant 1e-4 for G and D (SRGAN paper). A single global StepLR would decay G
-  # mid-pre-training while D never decays within budget — an unintended D-favouring
-  # imbalance in the two-phase loop — so no scheduler for the GAN.
+  # Constant 1e-4 for G and D (SRGAN). No scheduler: one global StepLR would decay G
+  # during pre-training while D never decays, unbalancing the two-phase loop.
   lr_scheduler: null
-  # Log/val/checkpoint intervals auto-scale with total_iters (see _resolve_interval);
-  # set an absolute <name>_every to override. Floors keep short pilots sane.
-  log_every_div: 200       # log ~200x over the run (floor 10 iters)
-  val_every_div: 30        # validate ~30x (denser: adversarial phase is only part of the run; floor 50)
-  save_every_div: 10       # save latest.pth ~10x for crash recovery (floor 100)
+  # log/val/save intervals auto-scale with total_iters; _div = how many times over the run.
+  log_every_div: 200
+  val_every_div: 30        # denser: the adversarial phase is only part of the run
+  save_every_div: 10
   resume: null
   mixed_precision: true
 
 model:
   name: "gan"
   scale: 8
-  nf: 64    # feature channels in generator
-  nb: 16    # number of residual blocks (SRGAN paper uses 16)
-  perceptual_layer: 8   # VGG19 feature index: 8 = relu2_2 (shallow, features[:9], SRGAN VGG-22).
-                        # 35 = relu5_4 (deep, features[:36], SRGAN VGG-54) — swap to A/B.
+  nf: 64    # generator feature channels
+  nb: 16    # generator residual blocks (SRGAN uses 16)
+  perceptual_layer: 8   # VGG19 feature index: 8 = relu2_2 (VGG-22); 35 = relu5_4 (VGG-54)
   loss_weights:
     pixel: 1.0
     perceptual: 0.1

@@ -1,40 +1,36 @@
 dataset:
   root: "data"
   scale: 8
-  # Patch size is a modelling/fairness choice, not a memory one: keep the LR patch at
-  # a constant 16px across scales (HR = 16*scale) and matched to the GAN at each scale,
-  # so both methods see the same input. 16px gives usable context at extreme scale and
-  # stays window-compatible for SwinIR; a constant-HR scheme would shrink it to 8px at x16.
+  # Constant 16px LR patch across scales (matched to the GAN), a fairness choice
+  # rather than a memory one.
   patch_size: 128   # HR crop; LR = 128/8 = 16px
   patches_per_epoch: 4000
 
 model:
   name: "deep_unfolding"
   scale: 8
-  n_iter: 5     # number of unrolled gradient steps
+  n_iter: 5     # unrolled gradient steps
   nf: 64        # denoiser feature channels
-  n_res: 8      # residual blocks in the denoiser
+  n_res: 8      # denoiser residual blocks
 
-  
+
 training:
   device: "cuda"
   seed: 42
-  # Batch size is memory-limited, NOT a fairness control: the largest that fits given
-  # the patch. Smaller than the GAN's because deep unfolding computes at HR resolution
-  # across all n_iter=5 stages (~5x a plain CNN's activation memory).
+  # Memory-limited, not a fairness control. Smaller than the GAN's because deep unfolding
+  # runs at HR resolution across all n_iter stages (~5x the activation memory).
   batch_size: 8
   num_workers: 4
-  total_iters: 3000        
+  total_iters: 3000
   learning_rate: 0.0001
   lr_scheduler:
     type: "step"
-    step_fraction: 0.5     # halve LR at the midpoint; scales with total_iters (incl. --total_iters)
+    step_fraction: 0.5     # halve LR at the midpoint
     gamma: 0.5
-  # Log/val/checkpoint intervals auto-scale with total_iters (see _resolve_interval);
-  # set an absolute <name>_every to override. Floors keep short pilots sane.
-  log_every_div: 200       # log ~200x over the run (floor 10 iters)
-  val_every_div: 20        # validate ~20x — enough to catch best.pth (floor 50)
-  save_every_div: 10       # save latest.pth ~10x for crash recovery (floor 100)
+  # log/val/save intervals auto-scale with total_iters; _div = how many times over the run.
+  log_every_div: 200
+  val_every_div: 20
+  save_every_div: 10
   resume: null
   mixed_precision: true
 
