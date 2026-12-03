@@ -1,8 +1,11 @@
 # AVAI2026
-COMSM0160 Advanced Visual AI — Single-Image Super-Resolution Coursework
 
-DIV2K Track 1 bicubic ×8 super-resolution, comparing the Bicubic baseline with
-Deep Unfolding, GAN, and SwinIR (the Transformer method).
+Single-image super-resolution coursework for COMSM0160 (Advanced Visual AI).
+
+This project compares four methods on the DIV2K dataset: a bicubic baseline,
+Deep Unfolding, a GAN (SRGAN-based), and SwinIR (the transformer method). They
+are evaluated on bicubic x8 upscaling, x16 upscaling, and x8 with added Gaussian
+noise.
 
 ---
 
