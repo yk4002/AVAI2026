@@ -237,6 +237,7 @@ Outputs go to `results/<model>/<condition>/` automatically. Override the base wi
 
 Writes:
 - `<output_dir>/results.csv` — per-image PSNR, SSIM, LPIPS
+- `<output_dir>/results_summary.txt` — mean PSNR, SSIM, LPIPS over the split
 - `<output_dir>/images/` — SR-only output PNG for each validation image
 
 ---
@@ -256,6 +257,7 @@ python scripts/run_experiments.py --results_dir results/ --checkpoints_dir check
 Writes:
 - `results/summary.csv` — mean PSNR/SSIM/LPIPS per (method, condition)
 - `results/<method>/<condition>/results.csv` — per-image metrics
+- `results/<method>/<condition>/results_summary.txt` — mean metrics for that run
 - `results/<method>/<condition>/images/` — SR-only output PNGs
 
 ---
@@ -296,5 +298,26 @@ The tables use `booktabs`; the metric-highlight cells additionally require
 ## Metric conventions
 - **PSNR / SSIM**: Y-channel only, `data_range=1.0`, shave = scale pixels.
 - **LPIPS**: RGB in [-1,1], AlexNet backbone. Lower = better.
+
+---
+
+## Attribution
+
+- **SwinIR** (`src/models/swinir_official.py`) — the architecture is copied **verbatim**
+  from the official SwinIR repository ([github.com/JingyunLiang/SwinIR](https://github.com/JingyunLiang/SwinIR),
+  pinned commit `6545850`, `models/network_swinir.py`). Layer names are kept identical so
+  the official pretrained checkpoints load with `strict=True`. The only additions are
+  self-contained copies of the three `timm` helpers it imports and a thin `SwinIRModel`
+  subclass (`from_config`/`infer`) that adds no parameters. The x8 model uses the official
+  pretrained DIV2K weights; x16 is fine-tuned from them.
+- **GAN** (`src/models/gan.py`) — the architecture and two-phase training (pixel
+  pre-training then adversarial fine-tuning) are based on **SRGAN** (Ledig et al.,
+  "Photo-Realistic Single Image Super-Resolution Using a Generative Adversarial Network",
+  CVPR 2017), with an ESRGAN-style loss blend (L1 pixel + VGG perceptual + adversarial).
+- **Deep Unfolding** (`src/models/deep_unfolding.py`) — our own implementation of an
+  unrolled gradient-descent SR network (bicubic data-consistency step + learned CNN prior
+  per iteration), in the style of Monga et al., *IEEE Signal Processing Magazine*, 2021.
+- **Perceptual / metric backbones** — VGG19 (`torchvision`) for the GAN perceptual loss;
+  LPIPS (AlexNet) and PSNR/SSIM (`torchmetrics`) for evaluation.
 
 ---

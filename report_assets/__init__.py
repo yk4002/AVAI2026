@@ -1,2 +1,2 @@
-"""Reproducible report tables and figures for AVAI2026."""
+# Reproducible report tables and figures for AVAI2026.
 

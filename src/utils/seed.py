@@ -3,14 +3,9 @@ import numpy as np
 import torch
 
 
+# Seed Python, NumPy, and PyTorch for reproducibility. deterministic=True forces
+# cuDNN into deterministic mode (slightly slower, but identical outputs across runs).
 def set_seed(seed: int, deterministic: bool = True) -> None:
-    """Seed Python, NumPy, and PyTorch for reproducibility.
-
-    Args:
-        seed: Integer seed value.
-        deterministic: If True, force cuDNN into deterministic mode (slightly
-            slower but guarantees identical outputs across runs).
-    """
     random.seed(seed)
     np.random.seed(seed)
     torch.manual_seed(seed)

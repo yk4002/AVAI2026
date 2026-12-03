@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""Generate report tables and figures from cached or freshly evaluated runs."""
+# Generate report tables and figures from cached or freshly evaluated runs.
 from __future__ import annotations
 
 import argparse
@@ -40,8 +40,8 @@ FIGURE_NAMES = (
 ASSET_NAMES = (*TABLE_FILENAMES, *FIGURE_NAMES)
 
 
+# Parse report-generation options.
 def _parse_args() -> argparse.Namespace:
-    """Parse report-generation options."""
     parser = argparse.ArgumentParser(
         description="Generate all report tables and figures from evaluation results."
     )
@@ -65,8 +65,8 @@ def _parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
+# Resolve and validate the selected PyTorch device.
 def _select_device(value: str) -> torch.device:
-    """Resolve and validate the selected PyTorch device."""
     if value == "auto":
         return torch.device("cuda" if torch.cuda.is_available() else "cpu")
     if value == "cuda" and not torch.cuda.is_available():
@@ -74,22 +74,22 @@ def _select_device(value: str) -> torch.device:
     return torch.device(value)
 
 
+# Resolve selected figure names.
 def _selected_figures(only: str) -> tuple[str, ...]:
-    """Resolve selected figure names."""
     if only == "all" or only == "figures":
         return FIGURE_NAMES
     return (only,) if only in FIGURE_NAMES else ()
 
 
+# Resolve selected table names.
 def _selected_tables(only: str) -> tuple[str, ...]:
-    """Resolve selected table names."""
     if only == "all" or only == "tables":
         return TABLE_FILENAMES
     return (only,) if only in TABLE_FILENAMES else ()
 
 
+# Generate requested evaluations, tables, and figures.
 def main() -> None:
-    """Generate requested evaluations, tables, and figures."""
     logging.basicConfig(
         level=logging.INFO,
         format="%(levelname)s: %(message)s",

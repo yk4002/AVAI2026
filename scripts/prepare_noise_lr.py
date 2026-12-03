@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""Generate deterministic noisy DIV2K validation LR x8 images."""
+# Generate deterministic noisy DIV2K validation LR x8 images (one folder per level).
 from __future__ import annotations
 
 import argparse
@@ -20,8 +20,9 @@ from src.utils.image import bgr_to_tensor, tensor_to_bgr, write_image_bgr
 NOISE_LEVELS = (5, 10, 25)
 
 
+# Write noisy copies of each x8 LR image into one directory per noise level
+# (seeded per image so the noise is reproducible across model comparisons).
 def _process_images(source_dir: Path, output_dirs: dict[int, Path]) -> None:
-    """Write noisy copies of each x8 LR image into one directory per noise level."""
     if not source_dir.is_dir():
         raise FileNotFoundError(f"x8 LR image directory not found: {source_dir}")
 

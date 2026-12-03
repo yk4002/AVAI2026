@@ -7,43 +7,17 @@ import lpips
 from src.utils.image import centre_crop_matching, bgr_to_tensor, bgr_to_y_tensor, shave_border
 
 
+# Compute PSNR, SSIM, and LPIPS between an SR image and its HR reference.
+# Conventions (state these in the report):
+#   PSNR/SSIM : Y-channel only (BGR->YCrCb, channel 0), data_range 1.0, via torchmetrics.
+#               Y-channel is the SR-benchmark standard; RGB PSNR is not comparable to
+#               published numbers.
+#   LPIPS     : full RGB mapped to [-1, 1], AlexNet backbone (lpips, net='alex'); lower is better.
+#   shave     : pixels removed from all borders before metrics (use shave = scale); applied
+#               after colour conversion.
+#   align     : centre_crop_matching aligns SR/HR to min(H, W) when they differ by a pixel
+#               (common from sub-pixel upsampling rounding).
 class ReferenceMetrics:
-    """Compute PSNR, SSIM, and LPIPS between an SR image and its HR reference.
-
-    Convention summary (report exactly this in your paper's experimental section):
-    ┌─────────┬────────────────────────────────────────────────────────────────┐
-    │ Metric  │ Convention                                                      │
-    ├─────────┼────────────────────────────────────────────────────────────────┤
-    │ PSNR    │ Y-channel only (OpenCV BGR→YCrCb, channel 0).                  │
-    │         │ data_range = 1.0 (tensors already in [0, 1]).                  │
-    │         │ torchmetrics.PeakSignalNoiseRatio.                             │
-    ├─────────┼────────────────────────────────────────────────────────────────┤
-    │ SSIM    │ Y-channel only, same as PSNR.                                  │
-    │         │ torchmetrics.StructuralSimilarityIndexMeasure.                 │
-    ├─────────┼────────────────────────────────────────────────────────────────┤
-    │ LPIPS   │ Full RGB in [−1, 1]  (tensor * 2 − 1).                         │
-    │         │ AlexNet backbone:  lpips.LPIPS(net='alex').                    │
-    │         │ Lower is better.                                               │
-    ├─────────┼────────────────────────────────────────────────────────────────┤
-    │ Shave   │ *shave* pixels removed symmetrically from all borders BEFORE   │
-    │         │ metric computation. Recommended: shave = scale factor.         │
-    │         │ Applied after colour-space conversion.                         │
-    ├─────────┼────────────────────────────────────────────────────────────────┤
-    │ Align   │ centre_crop_matching aligns SR/HR to min(H,W) if sizes differ  │
-    │         │ by a pixel (common due to rounding in sub-pixel upsampling).   │
-    └─────────┴────────────────────────────────────────────────────────────────┘
-
-    WHY Y-CHANNEL for PSNR/SSIM?
-        The Y channel isolates luminance from chrominance. Benchmark results in
-        SR papers are almost always reported on Y-channel PSNR. Using RGB PSNR
-        gives different (usually slightly higher) numbers that are not comparable
-        to published results. Always state which you used in the report.
-
-    WHY RGB for LPIPS?
-        LPIPS measures perceptual similarity using deep features; colour matters.
-        The AlexNet backbone is the most widely reported choice in SR papers.
-
-    """
 
     def __init__(self, device: torch.device, use_lpips: bool = True) -> None:
         self.device = device
@@ -53,6 +27,9 @@ class ReferenceMetrics:
         if use_lpips:
             self.lpips_fn = lpips.LPIPS(net="alex").to(device)
 
+    # Compute metrics for one (SR, HR) BGR uint8 [H, W, 3] pair. shave = pixels
+    # removed from each border (use shave = scale, e.g. 8 for x8). Returns floats
+    # for "psnr", "ssim", and (if enabled) "lpips".
     @torch.no_grad()
     def compute(
         self,
@@ -60,17 +37,6 @@ class ReferenceMetrics:
         hr_bgr: np.ndarray,
         shave: int = 0,
     ) -> dict:
-        """Compute metrics for one (SR, HR) image pair.
-
-        Args:
-            sr_bgr: Super-resolved image, BGR uint8 [H, W, 3].
-            hr_bgr: Ground-truth HR image, BGR uint8 [H, W, 3].
-            shave:  Pixels removed from each border before evaluation.
-                    Use shave = scale (e.g. 8 for x8) to match SR benchmarks.
-
-        Returns:
-            dict with float values for "psnr", "ssim", and (if enabled) "lpips".
-        """
         # Align spatial sizes; SR can be off by 1 pixel due to sub-pixel rounding
         sr_bgr, hr_bgr = centre_crop_matching(sr_bgr, hr_bgr)
 

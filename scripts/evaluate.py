@@ -29,23 +29,13 @@ from torch.utils.data import DataLoader
 
 # Metric computation
 
+# Compute PSNR/SSIM/LPIPS for one (SR, HR) pair, using scale as the border shave.
 def _compute_image_metrics(
     sr: torch.Tensor,
     hr: torch.Tensor,
     metrics: ReferenceMetrics,
     scale: int,
 ) -> dict:
-    """Compute PSNR, SSIM, and LPIPS for one (SR, HR) pair.
-
-    Args:
-        sr:      Super-resolved image [1, 3, H_hr, W_hr] float32 in [0, 1].
-        hr:      Ground-truth HR image [1, 3, H_hr, W_hr] float32 in [0, 1].
-        metrics: ReferenceMetrics instance (use_lpips=True).
-        scale:   Upscaling factor used as the border shave (8 or 16).
-
-    Returns:
-        dict with keys "psnr" (float), "ssim" (float), "lpips" (float).
-    """
     sr_bgr = tensor_to_bgr(sr)
     hr_bgr = tensor_to_bgr(hr)
     return metrics.compute(sr_bgr, hr_bgr, shave=scale)
@@ -53,17 +43,15 @@ def _compute_image_metrics(
 
 # Apply an evaluation condition to an LR batch
 
+# Apply any test degradation not already present in the LR input, returning
+# (lr_modified, actual_scale) where actual_scale = 16 for x16, else 8. Noise is
+# seeded per image for reproducibility; if noise_precomputed the LR already has it.
 def _apply_condition(
     lr: torch.Tensor,
     condition: str,
     image_index: int,
     noise_precomputed: bool = False,
 ) -> tuple[torch.Tensor, int]:
-    """Apply any test degradation not already present in the LR input.
-
-    Returns:
-        (lr_modified, actual_scale)  where actual_scale = 16 for x16, else 8.
-    """
     if condition == "x8":
         return lr, 8
 
@@ -91,6 +79,10 @@ def _apply_condition(
 
 # Main evaluation function
 
+# Evaluate one model under one condition on the chosen split, writing results.csv,
+# results_summary.txt (mean metrics), and SR-only PNGs; returns the CSV path.
+# split="test" = final reported numbers (100 DIV2K valid images); split="val" =
+# tuning / visual QA on the 25 held-out train images (keeps the test set untouched).
 def evaluate(
     cfg: dict,
     checkpoint_path: "Path | str | None",
@@ -99,22 +91,6 @@ def evaluate(
     device: torch.device,
     split: str = "test",
 ) -> Path:
-    """Evaluate one model under one condition on the chosen split.
-
-    Args:
-        cfg:             Config dict (from YAML).
-        checkpoint_path: Path to model checkpoint (.pth).
-        condition:       Evaluation condition (x8, noise level, or x16).
-        output_dir:      Directory to save results CSV and SR images.
-        device:          Torch device.
-        split:           "test" for final reported numbers (the 100 DIV2K valid
-                         images), or "val" for tuning / visual QA on the 25
-                         held-out train images. Use "val" when choosing
-                         hyperparameters so the test set stays untouched.
-
-    Returns:
-        Path to the results CSV file.
-    """
     # Final test-set noise evaluations use the pre-generated noisy LR folders.
     # The held-out train validation split has no pre-generated noise folders,
     # so it retains the existing on-the-fly noise path.
@@ -225,13 +201,8 @@ def evaluate(
 
 # Command-line interface
 
+# Parse command-line arguments for the evaluation entry point.
 def _parse_args():
-    """Parse command-line arguments for the evaluation entry point.
-
-    Returns:
-        Parsed :class:`argparse.Namespace` with ``config``, ``checkpoint``,
-        ``condition``, ``results_dir``, and ``split`` fields.
-    """
     p = argparse.ArgumentParser(description="Evaluate an SR model on DIV2K validation")
     p.add_argument("--config", required=True)
     p.add_argument("--checkpoint", default=None,

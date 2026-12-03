@@ -1,4 +1,8 @@
-# SRGAN-based GAN for x8 / x16 super-resolution.
+# GAN for x8 / x16 super-resolution. The architecture and two-phase training
+# (pixel pre-training then adversarial fine-tuning) are based on SRGAN (Ledig et al.,
+# "Photo-Realistic Single Image Super-Resolution Using a Generative Adversarial
+# Network", CVPR 2017), with an ESRGAN-style loss blend (L1 pixel + VGG perceptual
+# + adversarial).
 
 from __future__ import annotations
 
@@ -10,18 +14,11 @@ from src.losses.perceptual import VGGPerceptualLoss
 
 
 
+# SRGAN VGG-style discriminator: a full RGB image (SR or HR) in [0, 1] -> a single
+# raw logit (higher = more likely real HR), for use with nn.BCEWithLogitsLoss.
+# Strided conv blocks -> AdaptiveAvgPool -> two Linear layers -> scalar logit.
+# Accepts any spatial size >= 48x48.
 class Discriminator(nn.Module):
-    """VGG-style patch discriminator.
-
-    Takes a full RGB image (SR or HR) and outputs a single logit (un-normalised
-    score). Higher = more likely to be real HR. Used in the adversarial loss.
-
-    Architecture: 4× strided conv blocks (halving spatial dims each time)
-                  → AdaptiveAvgPool → two Linear layers → scalar logit.
-
-    Input:  [B, 3, H, W]  float32  in [0, 1]  (any spatial size ≥ 48×48).
-    Output: [B, 1]  raw logit (use with nn.BCEWithLogitsLoss).
-    """
 
     def __init__(self) -> None:
         super().__init__()
@@ -53,21 +50,14 @@ class Discriminator(nn.Module):
             nn.Linear(1024, 1),
         )
 
+    # [B, 3, H, W] RGB in [0, 1] -> [B, 1] real-valued logit.
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        """
-        Args:
-            x: [B, 3, H, W] RGB in [0, 1].
-
-        Returns:
-            logit: [B, 1] real-valued score.
-        """
         return self.classifier(self.features(x))
 
 
 
-# Generator residual block
+# SRGAN generator residual block: Conv-BN-PReLU-Conv-BN with a skip connection.
 class _SRResBlock(nn.Module):
-    """SRGAN residual block: Conv-BN-PReLU-Conv-BN with skip connection."""
 
     def __init__(self, nf: int) -> None:
         super().__init__()
@@ -83,39 +73,13 @@ class _SRResBlock(nn.Module):
         return x + self.block(x)
 
 
-# Generator
+# SRGAN generator (SRResNet backbone). Pipeline:
+#   conv1 (9x9) + PReLU -> nb residual blocks -> conv2 (3x3) + BN with a long skip
+#   from conv1 -> n PixelShuffle x2 upsampling steps (n=3 for x8, n=4 for x16) ->
+#   conv3 (9x9) -> (tanh+1)/2 output in [0, 1]. nf=64, nb=16 follow the SRGAN paper.
 class SRGenerator(nn.Module):
-    """SRGAN generator for x8 (or x{scale}) super-resolution.
-
-
-        Input [B, 3, H_lr, W_lr] in [0, 1]
-              │
-        conv1           Conv2d(3 → nf, 9×9, padding=4) + PReLU
-              │
-        body            nb × ResidualBlock:
-                            Conv(nf,nf,3,p1) → BN → PReLU → Conv(nf,nf,3,p1) → BN → + x
-              │
-        conv2           Conv2d(nf → nf, 3×3, padding=1) + BN
-                        ← add long residual from conv1 output: x = conv2(body_out) + conv1_out
-              │
-        upsample_x2 ×n  One PixelShuffle step per factor of 2:
-                        Conv2d(nf → nf*4, 3×3, padding=1) + PixelShuffle(2) + PReLU
-                        n=3 for x8 (2³=8),  n=4 for x16 (2⁴=16)
-              │
-        conv3           Conv2d(nf → 3, 9×9, padding=4)
-              ↓
-        Output [B, 3, H_lr*scale, W_lr*scale]  approximately in [0, 1] (clamp after)
-
-
-    """
 
     def __init__(self, nf: int = 64, nb: int = 16, scale: int = 8) -> None:
-        """
-        Args:
-            nf:    Base number of feature channels (64 in SRGAN paper).
-            nb:    Number of residual blocks (16 in SRGAN paper).
-            scale: Upscaling factor (8 for Experiment A/B, 16 for Experiment C).
-        """
         super().__init__()
         self._scale = scale
         self._n_upsample = {8: 3, 16: 4}[scale]
@@ -131,52 +95,34 @@ class SRGenerator(nn.Module):
 
         self.conv3 = nn.Conv2d(nf, 3, 9, 1, 4)
 
+    # Map LR [B, 3, H, W] in [0, 1] -> SR [B, 3, H*scale, W*scale] in [0, 1].
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        """Map LR → SR.
-
-        Args:
-            x: [B, 3, H_lr, W_lr] float32 in [0, 1].
-
-        Returns:
-            [B, 3, H_lr * scale, W_lr * scale] approximately in [0, 1].
-        """
         feat1 = self.conv1(x)
         feat = self.conv2(self.body(feat1)) + feat1
         feat = self.upsample(feat)
         # Map tanh output to [0, 1] to match the HR image range.
         return (torch.tanh(self.conv3(feat)) + 1.0) / 2.0
 
+    # Run inference, clamped to [0, 1].
     @torch.no_grad()
     def infer(self, lr: torch.Tensor) -> torch.Tensor:
-        """Run inference, clamped to [0, 1]."""
         return self.forward(lr).clamp(0.0, 1.0)
 
 
 # The training loop updates the generator and discriminator separately.
 
 
+# Bundles the generator and discriminator. The train loop calls
+# discriminator_step then generator_step each iteration.
+# loss_weights blends the generator loss (pixel / perceptual / adversarial;
+# default {1.0, 0.1, 0.005}). perceptual_layer is the last VGG19 feature index:
+# 35 = relu5_4 (deep, "VGG-54"), 8 = relu2_2 (shallow, "VGG-22").
 class GANModel(nn.Module):
-    """Encapsulates GAN generator and discriminator.
-
-    The train loop calls discriminator_step then generator_step each iteration.
-    """
 
     def __init__(
         self, nf: int = 64, nb: int = 16, scale: int = 8,
         loss_weights: dict = None, perceptual_layer: int = 35,
     ) -> None:
-        """
-        Args:
-            nf:           Feature channels in the generator (default 64).
-            nb:           Residual blocks in the generator (default 16).
-            scale:        Upscaling factor — 8 for Experiments A/B, 16 for C.
-            loss_weights: Dict with keys ``"pixel"``, ``"perceptual"``,
-                          ``"adversarial"`` controlling the generator loss blend.
-                          Defaults to ``{pixel: 1.0, perceptual: 0.1, adversarial: 0.005}``.
-            perceptual_layer: Last VGG19 feature index for the perceptual loss.
-                          35 = relu5_4 (deep, SRGAN "VGG-54", features[:36]);
-                          8  = relu2_2 (shallow, SRGAN "VGG-22", features[:9]).
-        """
         super().__init__()
         self.generator = SRGenerator(nf=nf, nb=nb, scale=scale)
         self.discriminator = Discriminator()
@@ -192,17 +138,9 @@ class GANModel(nn.Module):
         # Load VGG on first use to avoid downloading weights when they are not needed.
         self._vgg: VGGPerceptualLoss | None = None
 
+    # Instantiate from the model: section of a YAML config (missing keys use defaults).
     @classmethod
     def from_config(cls, cfg: dict) -> "GANModel":
-        """Instantiate from the ``model:`` section of a YAML config.
-
-        Args:
-            cfg: Dict with optional keys ``nf``, ``nb``, ``scale``,
-                 ``loss_weights``. Missing keys fall back to constructor defaults.
-
-        Returns:
-            A new :class:`GANModel` instance.
-        """
         return cls(
             nf=cfg.get("nf", 64),
             nb=cfg.get("nb", 16),
@@ -211,37 +149,30 @@ class GANModel(nn.Module):
             perceptual_layer=cfg.get("perceptual_layer", 35),
         )
 
+    # Lazy-initialise VGG on first use (avoids weight download at import time).
     @property
     def _get_vgg(self) -> VGGPerceptualLoss:
-        """Lazy-initialise VGG on first use (avoids weight download at import time)."""
         if self._vgg is None:
             device = next(self.generator.parameters()).device
             self._vgg = VGGPerceptualLoss(layer=self._perceptual_layer).to(device)
         return self._vgg
 
+    # Generator forward (used internally by the training loop).
     def forward(self, lr: torch.Tensor) -> torch.Tensor:
-        """Generator forward (used internally by training loop)."""
         return self.generator(lr)
 
+    # Run inference from LR to SR, clamped to [0, 1].
     @torch.no_grad()
     def infer(self, lr: torch.Tensor, scale: int) -> torch.Tensor:
-        """Run inference from LR to SR, clamped to [0, 1]."""
         return self.generator(lr).clamp(0.0, 1.0)
 
 
 
+    # Discriminator BCE loss (real->1, fake->0). fake_detached is the SR image
+    # detached from G. Returns a scalar loss.
     def discriminator_step(
         self, real: torch.Tensor, fake_detached: torch.Tensor
     ) -> torch.Tensor:
-        """BCE loss: real→1, fake→0.
-
-        Args:
-            real:          HR image [B, 3, H, W] in [0, 1].
-            fake_detached: SR image [B, 3, H, W] in [0, 1], detached from G.
-
-        Returns:
-            Scalar discriminator loss.
-        """
         real_logits = self.discriminator(real)
         fake_logits = self.discriminator(fake_detached)
         return (self._bce(real_logits, torch.ones_like(real_logits)) +
@@ -249,18 +180,11 @@ class GANModel(nn.Module):
 
 
 
+    # Combined generator loss: weighted pixel L1 + VGG perceptual + adversarial BCE
+    # (sr, hr are [B, 3, H, W] in [0, 1]). Returns a scalar loss.
     def generator_step(
         self, sr: torch.Tensor, hr: torch.Tensor
     ) -> torch.Tensor:
-        """Combined generator loss: pixel L1 + VGG perceptual + adversarial BCE.
-
-        Args:
-            sr: Super-resolved image [B, 3, H, W] in [0, 1].
-            hr: Ground-truth HR image [B, 3, H, W] in [0, 1].
-
-        Returns:
-            Scalar generator loss.
-        """
         l_pixel = self._pixel_loss(sr, hr)
 
         vgg = self._get_vgg

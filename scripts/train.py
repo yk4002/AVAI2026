@@ -31,20 +31,13 @@ from src.models import build_model
 # Helper functions
 
 def _load_yaml(path: str) -> dict:
-    """Load config file and return it as a plain dict.
-
-    Args:
-        path: Path to the YAML file.
-
-    Returns:
-        Parsed config as a nested dict.
-    """
+    # Load a YAML config file and return it as a nested dict.
     with open(path) as f:
         return yaml.safe_load(f)
 
 
+# Build train and validation DataLoaders from config.
 def _build_loaders(cfg: dict):
-    """Build train and validation DataLoaders from config."""
     ds_cfg = cfg["dataset"]
     root = Path(ds_cfg["root"])
     scale = int(ds_cfg["scale"])
@@ -102,11 +95,9 @@ def _validate(
     criterion=None,
     save_dir=None,
 ) -> dict:
-    """Run validation and return mean PSNR, SSIM, optional LPIPS, and optional loss.
-
-    If *save_dir* is given, also write an LR|SR|HR strip per validation image
-    (overwriting the previous validation's files) for live visual monitoring.
-    """
+    # Run validation and return mean PSNR, SSIM, optional LPIPS and loss. If
+    # save_dir is given, also write an LR|SR|HR strip per image (overwriting the
+    # previous validation's files) for live visual monitoring.
     model.eval()
     total_loss = total_psnr = total_ssim = total_lpips = 0.0
     n = 0
@@ -158,8 +149,8 @@ def _validate(
     return out
 
 
+# Advance the iterator, resetting at epoch boundaries.
 def _next_batch(loader_iter, loader):
-    """Advance the iterator, resetting at epoch boundaries."""
     try:
         return next(loader_iter), loader_iter
     except StopIteration:
@@ -167,32 +158,22 @@ def _next_batch(loader_iter, loader):
         return next(new_iter), new_iter
 
 
+# Resolve the StepLR step_size. Prefer step_fraction (x total_iters) so the decay
+# point scales with the budget (including --total_iters overrides) — e.g. 0.5 halves
+# the LR at the midpoint. Falls back to an absolute "step" if step_fraction is absent.
 def _resolve_lr_step(sched_cfg: dict, total_iters: int) -> int:
-    """Resolve  StepLR step_size.
-
-    Prefer ``step_fraction`` (× total_iters) so  decay point scales with the
-    budget — including --total_iters overrides — e.g. 0.5 halves the LR at the
-    midpoint. Falls back to an absolute ``step`` if ``step_fraction`` is absent.
-    """
     if "step_fraction" in sched_cfg:
         return max(1, int(float(sched_cfg["step_fraction"]) * total_iters))
     return int(sched_cfg["step"])
 
 
+# Resolve a logging/validation/checkpoint interval (in iterations) so it scales with
+# the budget instead of being hand-swapped between pilot and final runs. Priority:
+# (1) an explicit absolute <name>_every, else (2) total_iters // <name>_div (divisor
+# from config, default default_div). Clamped to [floor, total_iters] and never 0, so
+# it fires at least once even on very short runs.
 def _resolve_interval(tr_cfg: dict, total_iters: int, name: str,
                       default_div: int, floor: int) -> int:
-    """Resolve a logging / validation / checkpoint interval (in iterations).
-
-    So these scale with the budget (including ``--total_iters`` overrides) instead
-    of being hand-swapped between pilot and final runs. Priority:
-
-    1. an explicit absolute ``<name>_every`` (back-compat / ``--set`` override), else
-    2. ``total_iters // <name>_div`` (divisor from config, default ``default_div``).
-
-    Always clamped to at least ``floor`` and at most ``total_iters`` (never 0), so it
-    fires at least once even on very short runs — e.g. this prevents validation from
-    never running when ``val_every`` would otherwise exceed a short pilot's length.
-    """
     abs_val = tr_cfg.get(f"{name}_every")
     if abs_val is not None:
         interval = int(abs_val)
@@ -214,7 +195,7 @@ def _train_standard(
     logger: Logger,
     val_save_dir=None,
 ) -> None:
-    """Single-optimizer training loop for non-GAN models."""
+    # Single-optimizer training loop for non-GAN models (Deep Unfolding, SwinIR).
     tr_cfg = cfg["training"]
     scale = int(cfg["dataset"]["scale"])
 
@@ -354,8 +335,7 @@ def _train_gan(
     logger: Logger,
     val_save_dir=None,
 ) -> None:
-    """Two-phase GAN training: pixel pre-training then adversarial fine-tuning.
-    """
+    # Two-phase GAN training (SRGAN): pixel pre-training, then adversarial fine-tuning.
     tr_cfg = cfg["training"]
     scale = int(cfg["dataset"]["scale"])
 
@@ -540,8 +520,8 @@ def _train_gan(
 
 
 
+# Read train_log.csv and save a loss + PSNR plot.
 def _save_loss_plot(log_path: Path, out_path: Path, is_gan: bool) -> None:
-    """Read train_log.csv and save a loss + PSNR plot."""
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -648,14 +628,8 @@ def _save_loss_plot(log_path: Path, out_path: Path, is_gan: bool) -> None:
     print(f"  → loss plot saved to {out_path}")
 
 
+# Parse command-line arguments for the training entry point.
 def _parse_args():
-    """Parse command-line arguments for the training entry point.
-
-    Returns:
-        Parsed :class:`argparse.Namespace` with ``config``, ``name``,
-        ``resume``, ``lr``, ``total_iters``, ``set``, and ``save_val_images``
-        fields.
-    """
     p = argparse.ArgumentParser(description="Train an SR model for AVAI2026")
     p.add_argument("--config", required=True, help="Path to YAML config file")
     p.add_argument("--name", default=None,
@@ -679,18 +653,12 @@ def _parse_args():
     return p.parse_args()
 
 
+# Apply CLI hyperparameter overrides to cfg in place and return a list of
+# "key=value" strings describing the changes (for logging). --lr and --total_iters
+# are shortcuts; --set KEY=VALUE overrides any existing entry by dotted path (value
+# parsed as YAML, so types are correct). Overriding a key that does not already exist
+# raises KeyError, so typos cannot silently create a junk setting.
 def _apply_overrides(cfg: dict, args) -> list:
-    """Apply CLI hyperparameter overrides to *cfg* in place.
-
-    --lr and --total_iters are convenience shortcuts; --set KEY=VALUE overrides
-    any existing config entry by dotted path (value parsed as YAML, so numbers
-    and booleans are typed correctly). Overriding a key that does not already
-    exist raises KeyError, so typos cannot silently create a junk setting.
-
-    Returns:
-        A list of human-readable "key=value" strings describing what was changed
-        (for logging).
-    """
     applied = []
 
     if args.lr is not None:
@@ -726,13 +694,11 @@ def _apply_overrides(cfg: dict, args) -> list:
     return applied
 
 
+# Warm-start model from a pretrained checkpoint with a partial (strict=False) load.
+# Handles the official SwinIR/KAIR keys (params/params_ema), this repo's model_state,
+# and raw state dicts. Shape-matching layers are copied; the rest (e.g. an extra
+# upsample stage when going x8 -> x16) stay as initialised.
 def _init_from_pretrained(model, path: str, device: torch.device) -> None:
-    """Warm-start *model* from a pretrained checkpoint with a partial (strict=False) load.
-
-    Handles the official SwinIR/KAIR key (``params``/``params_ema``), this repo's
-    ``model_state``, and raw state dicts. Layers whose shapes match are copied;
-    the rest (e.g. an extra upsample stage when going x8 -> x16) stay as initialised.
-    """
     ckpt = load_checkpoint(path, device)
     if   "params"      in ckpt: state = ckpt["params"]
     elif "params_ema"  in ckpt: state = ckpt["params_ema"]
@@ -749,8 +715,8 @@ def _init_from_pretrained(model, path: str, device: torch.device) -> None:
         print(f"  unexpected (ignored): {result.unexpected_keys}")
 
 
+# Entry point: load config, build model and data loaders, run training.
 def main():
-    """Entry point: load config, build model and data loaders, run training."""
     args = _parse_args()
     cfg = _load_yaml(args.config)
 

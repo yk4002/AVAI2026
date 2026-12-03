@@ -903,13 +903,10 @@ class SwinIR(nn.Module):
 
 # Repository-specific SwinIR adapter
 
+# Official SwinIR plus this repo's interface (from_config + infer). Subclassing
+# adds NO parameters or buffers, so state_dict() keys are byte-for-byte identical
+# to the official SwinIR, letting official checkpoints (key 'params') load strict=True.
 class SwinIRModel(SwinIR):
-    """Official SwinIR + this repo's interface (from_config + infer).
-
-    Subclassing adds NO parameters or buffers, so ``state_dict()`` keys are
-    byte-for-byte identical to the official SwinIR — official pretrained
-    checkpoints (key ``'params'``) load with ``strict=True``.
-    """
 
     @classmethod
     def from_config(cls, cfg: dict) -> "SwinIRModel":
@@ -929,9 +926,9 @@ class SwinIRModel(SwinIR):
             resi_connection=cfg.get("resi_connection", "1conv"),
         )
 
+    # LR -> SR in [0, 1]. SwinIR.forward pads to the window size internally and crops
+    # the output to exactly scale x input, so no extra handling is needed.
     @torch.no_grad()
     def infer(self, lr: torch.Tensor, scale: int) -> torch.Tensor:
-        """LR -> SR in [0, 1]. SwinIR.forward pads to the window size internally
-        and crops the output to exactly scale x input, so no extra handling needed."""
         return self.forward(lr).clamp(0.0, 1.0)
 

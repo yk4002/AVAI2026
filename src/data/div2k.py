@@ -13,18 +13,8 @@ from src.utils.image import read_image_bgr, bgr_to_tensor, mod_crop
 _IMAGE_EXTS = {".png", ".jpg", ".jpeg"}
 
 
+# Return a sorted list of PNG/JPEG image paths in *directory* (raises if absent).
 def _collect_images(directory: Path) -> List[Path]:
-    """Return a sorted list of image paths in *directory*.
-
-    Args:
-        directory: Directory to scan for PNG/JPEG files.
-
-    Returns:
-        Sorted list of Path objects with a recognised image extension.
-
-    Raises:
-        FileNotFoundError: If *directory* does not exist.
-    """
     if not directory.exists():
         raise FileNotFoundError(
             f"Directory not found: {directory}\n"
@@ -33,57 +23,31 @@ def _collect_images(directory: Path) -> List[Path]:
     return sorted(p for p in directory.iterdir() if p.suffix.lower() in _IMAGE_EXTS)
 
 
+# Derive the expected LR path lr_root/{stem}x{scale}{ext} from an HR path and scale.
 def _lr_path(hr_path: Path, lr_root: Path, scale: int) -> Path:
-    """Derive the expected LR file path from an HR path and scale factor.
-
-    Args:
-        hr_path: Path to the HR image (e.g. ``.../0001.png``).
-        lr_root: LR directory for this scale (e.g. ``DIV2K_train_LR_x8``).
-        scale:   Upscaling factor (8 or 16).
-
-    Returns:
-        Expected path ``lr_root/{stem}x{scale}{ext}``.
-    """
     return lr_root / f"{hr_path.stem}x{scale}{hr_path.suffix}"
 
 
+# Deterministically pick which train images are held out for validation. Depends
+# only on (n_images, val_count, val_seed), so "train"/"val" always agree on the
+# partition and it is reproducible across runs/machines. Returns the val indices
+# into the sorted train image list.
 def val_indices(n_images: int, val_count: int, val_seed: int) -> set:
-    """Deterministically choose which train images are held out for validation.
-
-    The selection depends only on (n_images, val_count, val_seed), so "train"
-    and "val" always agree on the partition and it is reproducible across runs
-    and machines. Returns the set of indices (into the sorted train image list)
-    that belong to the validation subset.
-    """
     rng = np.random.RandomState(val_seed)
     chosen = rng.choice(n_images, size=min(val_count, n_images), replace=False)
     return set(int(i) for i in chosen)
 
 
+# DIV2K dataset — returns (lr, hr) float32 RGB tensors in [0, 1].
+# DIV2K ships HR ground truth for train + valid only (its test set has no public
+# GT), so the DIV2K *valid* images serve as our held-out test set. Three-way split:
+#   "train": DIV2K train images minus a fixed held-out validation subset.
+#   "val":   that fixed subset (carved from train) — checkpoint selection only, never reported.
+#   "test":  all DIV2K valid images — final reported metrics, never tuned on.
 class DIV2KDataset(Dataset):
-    """DIV2K dataset — returns (lr, hr) float32 RGB tensors in [0, 1].
 
-    Three-way split (DIV2K ships HR ground truth for train + valid only; its
-    test set has no public ground truth, so the DIV2K *valid* images are used
-    as our held-out test set):
-
-      - "train": DIV2K train images minus a fixed held-out validation subset.
-      - "val":   that fixed held-out subset (carved from DIV2K train). Used
-                 ONLY for checkpoint selection during training — never reported.
-      - "test":  all DIV2K valid images. Final reported metrics; never tuned on.
-
-    Args:
-        root:              Path to data/DIV2K.
-        split:             "train", "val", or "test".
-        scale:             Upscaling factor (8 or 16).
-        patch_size:        HR crop size for training (ignored for val/test).
-        patches_per_epoch: Virtual epoch length for training.
-        augment:           Random flip/rotate (train only).
-        val_count:         Number of train images held out for validation.
-        val_seed:          Seed fixing which train images form the val subset.
-        lr_directory:     Optional LR directory name relative to root.
-    """
-
+    # patch_size/patches_per_epoch/augment apply to training only; val_count and
+    # val_seed fix the held-out val subset; lr_directory overrides the LR folder name.
     def __init__(
         self,
         root: "Path | str",
@@ -136,38 +100,16 @@ class DIV2KDataset(Dataset):
 
         print(f"DIV2KDataset [{split}] x{scale}: {len(self.hr_paths)} images.")
 
+    # Virtual epoch length: patches_per_epoch for training (random sampling),
+    # else the actual image count (25 val / 100 test by default).
     def __len__(self) -> int:
-        """Return the virtual epoch length.
-
-        Training: ``patches_per_epoch`` (images are sampled randomly, not sequentially).
-        Val/test: the actual number of HR images (25 val, 100 test by default).
-        """
         return self.patches_per_epoch if self.is_train else len(self.hr_paths)
 
+    # Return one (lr, hr) pair, both float32 RGB [3, H, W] in [0, 1].
+    # Train: random image + a random LR crop whose HR crop is derived as top_lr*scale
+    # for exact alignment, then shared random flip/rotate augmentation.
+    # Val/test: full image, HR mod_crop'd to a multiple of scale.
     def __getitem__(self, idx: int):
-        """
-        Returns:
-            (lr, hr): both float32 tensors [3, H, W] in [0, 1], RGB.
-
-        TRAINING:
-            1. Pick a random HR image (ignore idx).
-            2. Load its paired HR and LR images using read_image_bgr().
-            3. Pick a random LR crop position, derive the HR position as
-               top_lr * scale (so the LR and HR patches correspond EXACTLY),
-               and crop both.
-            4. If self.augment: apply random h-flip (p=0.5), v-flip (p=0.5),
-               and random 90° rotation (k=0,1,2,3 chosen uniformly).
-               Apply the SAME transform to both hr and lr.
-            5. Convert both to float32 tensors using bgr_to_tensor().
-
-        VALIDATION:
-            1. Load hr_paths[idx] and lr_paths[idx].
-            2. Apply mod_crop(hr_bgr, self.scale) so H and W are multiples of scale.
-               (The official DIV2K LR images are already correctly sized.)
-            3. Convert both to tensors using bgr_to_tensor().
-
-        REF: use read_image_bgr(), bgr_to_tensor(), mod_crop() from src/utils/image.py.
-        """
         if self.is_train:
             img_idx = torch.randint(len(self.hr_paths), (1,)).item()
             hr_bgr = read_image_bgr(self.hr_paths[img_idx])

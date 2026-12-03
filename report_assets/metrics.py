@@ -1,4 +1,4 @@
-"""Metric aggregation for report tables and figures."""
+# Metric aggregation for report tables and figures.
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -10,24 +10,22 @@ from report_assets.config import (
 )
 
 
+# Mean and standard deviation for one run and metric.
 @dataclass(frozen=True)
 class MetricSummary:
-    """Mean and standard deviation for one run and metric."""
-
     mean: float
     std: float
 
 
+# Per-image metrics loaded from one evaluate results CSV.
 @dataclass(frozen=True)
 class RunMetrics:
-    """Per-image metrics loaded from one evaluate results CSV."""
-
     method: str
     condition: str
     per_image: Mapping[int, Mapping[str, float]]
 
+    # Return the dataset mean and (population) standard deviation for a metric.
     def summary(self, metric: str) -> MetricSummary:
-        """Return the dataset mean and population standard deviation."""
         values = [self.per_image[index][metric] for index in sorted(self.per_image)]
         if not values:
             raise ValueError(f"No {metric} values for {self.method}/{self.condition}")

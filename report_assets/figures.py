@@ -1,4 +1,4 @@
-"""Publication-style figures for the SR report."""
+# Publication-style figures for the SR report.
 from __future__ import annotations
 
 import logging
@@ -43,7 +43,7 @@ def _save_figure(
     output_dir: Path = FIGURES_DIR,
     dpi: int = PNG_PREVIEW_DPI,
 ) -> None:
-    """Save a PNG figure at the requested resolution."""
+    # Save a PNG figure at the requested resolution.
     output_dir.mkdir(parents=True, exist_ok=True)
     fig.set_facecolor("white")
     fig.savefig(
@@ -58,8 +58,8 @@ def _save_figure(
     LOGGER.info("Wrote %s.png", name)
 
 
+# Choose a DPI that keeps every displayed image at (at least) its source resolution.
 def _native_resolution_dpi(fig: plt.Figure) -> int:
-    """Choose a DPI that keeps every displayed image at its source resolution."""
     fig.set_dpi(PNG_PREVIEW_DPI)
     fig.canvas.draw()
     renderer = fig.canvas.get_renderer()
@@ -81,8 +81,8 @@ def _native_resolution_dpi(fig: plt.Figure) -> int:
     )
 
 
+# Place a bold panel marker (e.g. "(a)") just above the plotting area.
 def _panel_label(ax: plt.Axes, label: str) -> None:
-    """Place a bold panel marker just above the plotting area."""
     ax.text(
         0.0,
         1.04,
@@ -94,8 +94,8 @@ def _panel_label(ax: plt.Axes, label: str) -> None:
     )
 
 
+# Display a full RGB image without axes, ticks, or interpolated pixels.
 def _draw_image(ax: plt.Axes, image_rgb: np.ndarray) -> None:
-    """Display a full RGB image without axes, ticks, or interpolated pixels."""
     ax.imshow(np.clip(image_rgb, 0, 255).astype(np.uint8), interpolation="nearest")
     ax.set_xticks([])
     ax.set_yticks([])
@@ -109,7 +109,7 @@ def _qual_row(
     runs: Mapping[tuple[str, str], RunMetrics],
     images: ImageStore,
 ) -> list[tuple[str, str | None, np.ndarray]]:
-    """Load HR and model outputs, attaching metrics to SR panels."""
+    # Load the HR reference and each method's SR output, attaching PSNR/LPIPS to the SR panels.
     hr = images.load_hr(case.image_id)
     panels = [(hr_label, None, hr)]
     for method in METHODS:
@@ -132,7 +132,7 @@ def _make_qual_figure(
     images: ImageStore,
     output_dir: Path,
 ) -> None:
-    """Draw three panels above two centered panels for each comparison."""
+    # Draw three panels above two centered panels for each comparison row.
     fig = plt.figure(figsize=(TEXT_WIDTH_IN, FIGURE_HEIGHTS_IN[name]))
     grid = fig.add_gridspec(len(rows), 1)
     panel_slots = (
@@ -196,7 +196,7 @@ def make_qual_x8(
     images: ImageStore,
     output_dir: Path = FIGURES_DIR,
 ) -> None:
-    """Draw full-image x8 comparisons for the selected test image."""
+    # Draw full-image x8 comparisons for the selected test image(s).
     rows = [(case, "x8", "HR") for case in cases]
     _make_qual_figure("qual_x8", rows, runs, images, output_dir)
 
@@ -207,7 +207,7 @@ def make_qual_x16(
     images: ImageStore,
     output_dir: Path = FIGURES_DIR,
 ) -> None:
-    """Draw full-image x16 comparisons for the selected test image."""
+    # Draw full-image x16 comparisons for the selected test image(s).
     rows = [(case, "x16", "HR") for case in cases]
     _make_qual_figure("qual_x16", rows, runs, images, output_dir)
 
@@ -218,7 +218,7 @@ def make_qual_noise(
     images: ImageStore,
     output_dir: Path = FIGURES_DIR,
 ) -> None:
-    """Draw the selected image at the configured noise level."""
+    # Draw the selected image at the configured noise level.
     sigma = QUAL_NOISE_CONDITION.split("_", 1)[1]
     rows = [(case, QUAL_NOISE_CONDITION, f"HR (σ={sigma})")]
     _make_qual_figure("qual_noise", rows, runs, images, output_dir)
@@ -228,7 +228,7 @@ def make_noise_curves(
     runs: Mapping[tuple[str, str], RunMetrics],
     output_dir: Path = FIGURES_DIR,
 ) -> None:
-    """Plot all four methods across clean x8 and three noise levels."""
+    # Plot each metric for all four methods across clean x8 and the three noise levels.
     conditions = ("x8", *NOISE_CONDITIONS)
     fig, axes = plt.subplots(
         1,
@@ -275,7 +275,7 @@ def make_perception_distortion(
     runs: Mapping[tuple[str, str], RunMetrics],
     output_dir: Path = FIGURES_DIR,
 ) -> None:
-    """Plot one mean-PSNR/LPIPS point per method for the clean x8 setting."""
+    # Plot one mean-PSNR/LPIPS point per method for the clean x8 setting.
     fig, axis = plt.subplots(
         figsize=(TEXT_WIDTH_IN, FIGURE_HEIGHTS_IN["perception_distortion"])
     )

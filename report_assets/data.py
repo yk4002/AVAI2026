@@ -1,4 +1,4 @@
-"""Evaluation caching and image loading for report generation."""
+# Evaluation caching and image loading for report generation.
 from __future__ import annotations
 
 import csv
@@ -31,10 +31,9 @@ from report_assets.metrics import RunMetrics
 LOGGER = logging.getLogger(__name__)
 
 
+# One selected DIV2K image for the qualitative figures.
 @dataclass(frozen=True)
 class QualImage:
-    """One selected DIV2K image for the qualitative figures."""
-
     image_id: str
     image_index: int
 
@@ -45,7 +44,8 @@ def _read_metric_rows(
     condition: str,
     expected_count: int,
 ) -> RunMetrics:
-    """Load and validate one per-image evaluate CSV."""
+    # Load and validate one per-image evaluate CSV (columns, duplicates, finiteness,
+    # and that exactly indices 0..expected_count-1 are present).
     if not csv_path.is_file():
         raise FileNotFoundError(f"Per-image metrics not found: {csv_path}")
 
@@ -85,7 +85,7 @@ def _cache_is_complete(
     condition: str,
     require_images: bool,
 ) -> bool:
-    """Check that cached metrics and any requested SR images are complete."""
+    # Check that cached metrics (and, if require_images, every SR PNG) are complete.
     try:
         _read_metric_rows(
             output_dir / "results.csv",
@@ -104,8 +104,8 @@ def _cache_is_complete(
     )
 
 
+# Read one model configuration (must be a YAML mapping).
 def _load_yaml(path: Path) -> dict:
-    """Read one model configuration."""
     with path.open(encoding="utf-8") as handle:
         config = yaml.safe_load(handle)
     if not isinstance(config, dict):
@@ -113,8 +113,8 @@ def _load_yaml(path: Path) -> dict:
     return config
 
 
+# Resolve the correct scale config and checkpoint for one evaluation (bicubic has none).
 def _evaluation_config(method: str, condition: str, data_dir: Path) -> tuple[dict, Path | None]:
-    """Resolve the correct scale config and checkpoint for one evaluation."""
     scale = 16 if condition == "x16" else 8
     if method == "bicubic":
         config_path = CONFIGS_DIR / f"bicubic_x{scale}.yaml"
@@ -138,7 +138,8 @@ def ensure_evaluations(
     data_dir: Path = DATA_DIR,
     results_dir: Path = RESULTS_DIR,
 ) -> dict[tuple[str, str], RunMetrics]:
-    """Run missing evaluations or reuse complete cached evaluate outputs."""
+    # Run missing evaluations (or reuse complete cached evaluate outputs) for every
+    # (method, condition) and return the loaded per-run metrics.
     from scripts.evaluate import evaluate
 
     runs: dict[tuple[str, str], RunMetrics] = {}
@@ -193,8 +194,8 @@ def ensure_evaluations(
     return runs
 
 
+# Cross-check per-image means against evaluate's four-decimal summary file.
 def _verify_evaluate_summary(output_dir: Path, run: RunMetrics) -> None:
-    """Check per-image means against evaluate's four-decimal summary file."""
     summary_path = output_dir / "results_summary.txt"
     if not summary_path.is_file():
         LOGGER.warning("No evaluate summary to cross-check at %s", summary_path)
@@ -218,8 +219,8 @@ def _verify_evaluate_summary(output_dir: Path, run: RunMetrics) -> None:
             )
 
 
+# Load HR, degraded LR, and saved SR images by DIV2K image ID.
 class ImageStore:
-    """Load HR, degraded LR, and saved SR images by DIV2K image ID."""
 
     def __init__(
         self,
@@ -244,34 +245,34 @@ class ImageStore:
             )
         self._indices = {path.stem: index for index, path in enumerate(self.hr_paths)}
 
+    # Read an image as RGB uint8.
     @staticmethod
     def _read_rgb(path: Path) -> np.ndarray:
-        """Read an image as RGB uint8."""
         image_bgr = cv2.imread(str(path), cv2.IMREAD_COLOR)
         if image_bgr is None:
             raise FileNotFoundError(f"Could not read image: {path}")
         return cv2.cvtColor(image_bgr, cv2.COLOR_BGR2RGB)
 
+    # Resolve a DIV2K filename stem to the evaluate image index.
     def image_index(self, image_id: str) -> int:
-        """Resolve a DIV2K filename stem to the evaluate image index."""
         try:
             return self._indices[image_id]
         except KeyError as error:
             raise KeyError(f"Unknown DIV2K validation image ID: {image_id}") from error
 
+    # Resolve an evaluate image index to its HR filename stem.
     def image_id(self, image_index: int) -> str:
-        """Resolve an evaluate image index to its HR filename stem."""
         if image_index < 0 or image_index >= len(self.hr_paths):
             raise IndexError(f"Invalid test image index: {image_index}")
         return self.hr_paths[image_index].stem
 
+    # Load the selected full-resolution reference image.
     def load_hr(self, image_id: str) -> np.ndarray:
-        """Load the selected full-resolution reference image."""
         index = self.image_index(image_id)
         return self._read_rgb(self.hr_paths[index])
 
+    # Load the corresponding x8, noisy x8, or x16 LR input.
     def load_lr(self, image_id: str, condition: str) -> np.ndarray:
-        """Load the corresponding x8, noisy x8, or x16 LR input."""
         if condition == "x8":
             directory = "DIV2K_valid_LR_x8"
             scale = 8
@@ -287,8 +288,8 @@ class ImageStore:
         lr_path = self.data_dir / directory / f"{hr_path.stem}x{scale}{hr_path.suffix}"
         return self._read_rgb(lr_path)
 
+    # Load one saved SR image from evaluate.
     def load_sr(self, method: str, condition: str, image_index: int) -> np.ndarray:
-        """Load one saved SR image from evaluate."""
         path = (
             self.results_dir
             / method
@@ -303,7 +304,8 @@ def select_qual_images(
     images: ImageStore,
     x8_runs: Mapping[tuple[str, str], RunMetrics],
 ) -> list[QualImage]:
-    """Select configured images or PSNR-ranked examples for qualitative figures."""
+    # Select the configured images, or evenly-spaced PSNR-ranked examples, for the
+    # qualitative figures.
     configured_ids = QUAL_CONFIG["image_ids"]
     if configured_ids is None:
         mean_scores: list[tuple[float, int]] = []
@@ -337,8 +339,9 @@ def select_qual_images(
     return cases
 
 
+# Return the evaluation conditions a given asset selector needs, and whether saved
+# SR images are required.
 def required_conditions(only: str) -> tuple[tuple[str, ...], bool]:
-    """Return evaluation conditions and whether saved SR images are required."""
     if only == "x8":
         return ("x8",), False
     if only in ("qual_x8",):

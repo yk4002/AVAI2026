@@ -1,4 +1,4 @@
-"""Shared paths, labels, visual styles, and report-generation settings."""
+# Shared paths, labels, visual styles, and report-generation settings.
 from __future__ import annotations
 
 from pathlib import Path

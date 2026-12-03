@@ -3,36 +3,18 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 
+# Write training metrics to stdout and an append-only CSV file.
 class Logger:
-    """Write training metrics to stdout and an append-only CSV file.
 
-    Usage::
-
-        logger = Logger(Path("logs/gan_x8"),
-                        fields=["train/g_loss", "train/d_loss", "train/g_lr",
-                                "val/psnr", "val/ssim"])
-        logger.log(1000, {"train/g_loss": 0.42, "train/d_loss": 0.31,
-                          "train/g_lr": 1e-4})
-        logger.log(5000, {"val/psnr": 24.1, "val/ssim": 0.68})
-    """
-
+    # fields = ordered metric column names (excluding "step"). If given, the
+    # "step, <fields...>" header is written now so every row shares the same
+    # columns; if omitted, the header is deferred to the first log() call.
     def __init__(
         self,
         log_dir: Path,
         filename: str = "train_log.csv",
         fields: Optional[List[str]] = None,
     ) -> None:
-        """Create the logger, writing the CSV header immediately.
-
-        Args:
-            log_dir:  Directory for the CSV file (created if absent).
-            filename: CSV filename inside *log_dir*.
-            fields:   Ordered list of metric column names (excluding ``step``).
-                      The header ``step, <fields…>`` is written on construction
-                      so all rows share the same columns regardless of which
-                      keys each log() call supplies.  When omitted the header
-                      is deferred to the first log() call (legacy behaviour).
-        """
         log_dir = Path(log_dir)
         log_dir.mkdir(parents=True, exist_ok=True)
         self.csv_path = log_dir / filename
@@ -50,15 +32,9 @@ class Logger:
                 csv.DictWriter(f, fieldnames=self._fieldnames).writeheader()
             self._headers_written = True
 
+    # Append one row to the CSV and print it to stdout. Floats print to 6 dp;
+    # keys not in *fields* are ignored, missing keys written as empty strings.
     def log(self, step: int, metrics: Dict[str, Any]) -> None:
-        """Append one row to the CSV and print it to stdout.
-
-        Args:
-            step:    Training iteration number.
-            metrics: Dict of metric name → value (floats are formatted to 6 dp).
-                     Keys not in *fields* are silently ignored; missing keys are
-                     written as empty strings.
-        """
         row = {"step": step, **metrics}
 
         # Stdout: format floats to 6 dp, leave other types as-is

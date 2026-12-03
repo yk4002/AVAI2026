@@ -8,16 +8,16 @@ from pathlib import Path
 
 # Disk I/O
 
+# Read an image from disk as BGR uint8 [H, W, 3] using OpenCV.
 def read_image_bgr(path: "Path | str") -> np.ndarray:
-    """Read an image from disk as BGR uint8 [H, W, 3] using OpenCV."""
     img = cv2.imread(str(path), cv2.IMREAD_COLOR)
     if img is None:
         raise FileNotFoundError(f"Could not read image: {path}")
     return img
 
 
+# Write a BGR uint8 [H, W, 3] image to disk, creating parent dirs.
 def write_image_bgr(img_bgr: np.ndarray, path: "Path | str") -> None:
-    """Write a BGR uint8 [H, W, 3] image to disk, creating parent dirs."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     if not cv2.imwrite(str(path), img_bgr):
@@ -26,29 +26,24 @@ def write_image_bgr(img_bgr: np.ndarray, path: "Path | str") -> None:
 
 # Tensor conversions
 
+# BGR uint8 [H, W, 3] -> RGB float32 [3, H, W] in [0, 1].
+# This is the tensor convention used throughout the project.
 def bgr_to_tensor(img_bgr: np.ndarray) -> torch.Tensor:
-    """BGR uint8 [H, W, 3]  →  RGB float32 [3, H, W] in [0, 1].
-
-    Convention used throughout this project for all tensor data.
-    """
     img_rgb = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2RGB)
     return torch.from_numpy(img_rgb.astype(np.float32) / 255.0).permute(2, 0, 1)
 
 
+# RGB float32 [B, 3, H, W] or [3, H, W] in [0, 1] -> BGR uint8 [H, W, 3].
 def tensor_to_bgr(t: torch.Tensor) -> np.ndarray:
-    """RGB float32 [B, 3, H, W] or [3, H, W] in [0, 1]  →  BGR uint8 [H, W, 3]."""
     if t.dim() == 4:
         t = t.squeeze(0)
     t = t.detach().clamp(0.0, 1.0).permute(1, 2, 0).cpu().numpy()
     return cv2.cvtColor((t * 255.0 + 0.5).astype(np.uint8), cv2.COLOR_RGB2BGR)
 
 
+# BGR uint8 [H, W, 3] -> Y-channel float32 [1, H, W] in [0, 1].
+# PSNR/SSIM use the Y channel only (OpenCV BGR->YCrCb), the standard SR convention.
 def bgr_to_y_tensor(img_bgr: np.ndarray) -> torch.Tensor:
-    """BGR uint8 [H, W, 3]  →  Y-channel float32 [1, H, W] in [0, 1].
-
-    PSNR and SSIM are computed on the Y channel only (OpenCV BGR→YCrCb).
-    This matches the standard SR benchmark convention.
-    """
     ycrcb = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2YCrCb)
     y = ycrcb[:, :, 0].astype(np.float32) / 255.0
     return torch.from_numpy(y).unsqueeze(0)  # [1, H, W]
@@ -56,16 +51,13 @@ def bgr_to_y_tensor(img_bgr: np.ndarray) -> torch.Tensor:
 
 # Spatial utilities
 
+# Remove *shave* pixels from all four borders of two tensors [..., H, W].
+# Applied after colour conversion, before PSNR/SSIM. Standard: shave = scale (e.g. 8 for x8).
 def shave_border(
     a: torch.Tensor,
     b: torch.Tensor,
     shave: int,
 ) -> "tuple[torch.Tensor, torch.Tensor]":
-    """Remove *shave* pixels from all four borders of two tensors [..., H, W].
-
-    Applied after colour-space conversion, before PSNR/SSIM computation.
-    Standard value: shave = scale factor (e.g. 8 for x8 SR).
-    """
     if shave <= 0:
         return a, b
     h, w = a.shape[-2:]
@@ -78,28 +70,25 @@ def shave_border(
     return a, b
 
 
+# Crop the bottom/right of *img_bgr* so H and W are multiples of *scale*.
 def mod_crop(img_bgr: np.ndarray, scale: int) -> np.ndarray:
-    """Crop the bottom/right of *img_bgr* so H and W are multiples of *scale*."""
     h, w = img_bgr.shape[:2]
     return img_bgr[: h - h % scale, : w - w % scale]
 
 
+# Return the centre H x W crop of a numpy image [h, w, ...].
 def crop_centre(img: np.ndarray, H: int, W: int) -> np.ndarray:
-    """Return the centre H×W crop of a numpy image [h, w, ...]."""
     h, w = img.shape[:2]
     y0 = (h - H) // 2
     x0 = (w - W) // 2
     return img[y0 : y0 + H, x0 : x0 + W]
 
 
+# Crop both images to min(H_a, H_b) x min(W_a, W_b) at their centres, to handle
+# sub-pixel size differences between the SR output and the HR reference.
 def centre_crop_matching(
     a: np.ndarray, b: np.ndarray
 ) -> "tuple[np.ndarray, np.ndarray]":
-    """Crop both images to min(H_a, H_b) × min(W_a, W_b) at their centres.
-
-    Used before metric computation to handle sub-pixel size differences between
-    the SR output and the HR reference.
-    """
     H = min(a.shape[0], b.shape[0])
     W = min(a.shape[1], b.shape[1])
     return crop_centre(a, H, W), crop_centre(b, H, W)
@@ -107,21 +96,14 @@ def centre_crop_matching(
 
 # Padding and unpadding for inference on arbitrary-size images
 
+# Pad [B, C, H, W] so H and W are divisible by *multiple* (SwinIR window_size=8
+# needs H%8==0, W%8==0). Returns the padded tensor plus the (left, right, top,
+# bottom) padding to pass to crop_back() after inference.
 def pad_to_multiple(
     x: torch.Tensor,
     multiple: int = 8,
     mode: str = "reflect",
 ) -> "tuple[torch.Tensor, tuple[int, int, int, int]]":
-    """Pad [B, C, H, W] so that H and W are divisible by *multiple*.
-
-    Required by SwinIR-style transformers where window_size=8 demands
-    H%8==0 and W%8==0.
-
-    Returns:
-        padded_tensor: same dtype and device as *x*.
-        padding: (left, right, top, bottom) pixel counts added.
-                 Pass this to :func:`crop_back` after inference.
-    """
     _, _, h, w = x.shape
     pad_h = (multiple - h % multiple) % multiple
     pad_w = (multiple - w % multiple) % multiple
@@ -132,11 +114,11 @@ def pad_to_multiple(
     return F.pad(x, padding, mode=mode), padding
 
 
+# Remove padding previously added by pad_to_multiple().
 def crop_back(
     x: torch.Tensor,
     padding: "tuple[int, int, int, int]",
 ) -> torch.Tensor:
-    """Remove padding previously added by :func:`pad_to_multiple`."""
     _, right, _, bottom = padding
     if right > 0:
         x = x[..., :-right]
@@ -147,12 +129,9 @@ def crop_back(
 
 # Qualitative LR | SR | HR strip
 
+# Stack LR | SR | HR side-by-side with labels and a border into one BGR uint8
+# image. All three panels must share the same height (LR pre-upscaled to HR size).
 def make_strip(lr_bgr: np.ndarray, sr_bgr: np.ndarray, hr_bgr: np.ndarray) -> np.ndarray:
-    """Stack LR | SR | HR side-by-side with labels and a border.
-
-    All three panels must share the same height (the LR panel is expected to be
-    pre-upscaled to the HR size). Returns a single BGR uint8 image.
-    """
     panels = [(lr_bgr, "LR"), (sr_bgr, "SR"), (hr_bgr, "HR")]
     h = lr_bgr.shape[0]
     bar_h = max(28, h // 15)

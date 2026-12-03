@@ -46,28 +46,15 @@ METHOD_CONFIGS_X16 = {
 
 
 def _select_device() -> torch.device:
-    """Return CUDA device if available, otherwise CPU."""
+    # Return CUDA device if available, otherwise CPU.
     return torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 
+# Locate the checkpoint to evaluate for a method/condition. x8 conditions use
+# checkpoints/<method>_x8/, x16 uses checkpoints/<method>_x16/. PSNR-oriented
+# methods (deep_unfolding, swinir) use best.pth (peak validation PSNR); the GAN
+# prefers latest.pth (includes adversarial updates), falling back to best.pth.
 def _find_checkpoint(checkpoints_dir: Path, method: str, condition: str) -> Path:
-    """Locate the checkpoint to evaluate for a given method and condition.
-
-    Convention:
-        x8 conditions → checkpoints/<method>_x8/
-        x16 condition → checkpoints/<method>_x16/
-
-    Checkpoint choice:
-        PSNR-oriented methods (deep_unfolding, swinir) → best.pth
-            (selected by validation PSNR; peak PSNR is the model we want).
-            For SwinIR x8 (pretrained, not trained here) place the official
-            weights at checkpoints/swinir_x8/best.pth; x16 best.pth comes from
-            finetuning via configs/swinir_x16.yaml.
-        GAN → prefer latest.pth, falling back to best.pth if needed.
-            best.pth is selected by validation PSNR and may be saved during
-            either training phase. latest.pth is the final saved checkpoint,
-            including adversarial updates when phase 2 runs.
-    """
     scale = "x16" if condition == "x16" else "x8"
     ckpt_dir = checkpoints_dir / f"{method}_{scale}"
 
@@ -89,14 +76,8 @@ def _find_checkpoint(checkpoints_dir: Path, method: str, condition: str) -> Path
     )
 
 
+# Write the experiment summary table (one row per method/condition) to a CSV file.
 def _write_summary_csv(rows: list, path: Path) -> None:
-    """Write the experiment summary table to a CSV file.
-
-    Args:
-        rows: List of dicts, each with keys ``method``, ``condition``,
-              ``mean_psnr``, ``mean_ssim``, ``mean_lpips``, ``status``, ``error``.
-        path: Destination CSV path; parent directory is created if absent.
-    """
     if not rows:
         return
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -108,8 +89,8 @@ def _write_summary_csv(rows: list, path: Path) -> None:
     print(f"\nSummary table saved to: {path}")
 
 
+# Read a per-image results CSV and return mean PSNR/SSIM/LPIPS.
 def _aggregate_csv(csv_path: Path) -> dict:
-    """Read a per-image results CSV and return mean metrics."""
     means = {}
     rows = []
     try:
@@ -132,7 +113,7 @@ def run_all(
     data_root: Path,
     device: torch.device,
 ) -> None:
-    """Run all (method, condition) combinations and write a summary CSV."""
+    # Run all (method, condition) combinations and write a summary CSV.
     summary_rows = []
 
     for method in methods:
@@ -224,14 +205,8 @@ def run_all(
 
 # Command-line interface
 
+# Parse command-line arguments for the experiment runner.
 def _parse_args():
-    """Parse command-line arguments for the experiment runner.
-
-    Returns:
-        Parsed :class:`argparse.Namespace` with ``results_dir``,
-        ``checkpoints_dir``, ``data_root``, ``methods``, ``conditions``,
-        ``methods`` and ``conditions`` fields.
-    """
     p = argparse.ArgumentParser(description="Run all AVAI2026 SR experiments")
     p.add_argument("--results_dir", default="results",
                    help="Root directory for all outputs")

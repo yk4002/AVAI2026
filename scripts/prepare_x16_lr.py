@@ -17,22 +17,16 @@ import torch.nn.functional as F
 from tqdm import tqdm
 
 
+# Bicubic 0.5x downscale of a BGR uint8 image, returned as BGR uint8.
 def _bicubic_half(img_bgr: np.ndarray) -> np.ndarray:
-    """Bicubic 0.5× downscale of a BGR uint8 image, returned as BGR uint8."""
     t = torch.from_numpy(img_bgr.astype(np.float32) / 255.0).permute(2, 0, 1).unsqueeze(0)
     t = F.interpolate(t, scale_factor=0.5, mode="bicubic", antialias=True)
     t = t.clamp(0.0, 1.0).squeeze(0).permute(1, 2, 0).numpy()
     return (t * 255.0 + 0.5).astype(np.uint8)
 
 
+# Downscale all x8 PNGs in x8_dir by x0.5 and write them to x16_dir (created if absent).
 def _process_split(x8_dir: Path, x16_dir: Path) -> None:
-    """Downscale all x8 PNGs in *x8_dir* by ×0.5 and write to *x16_dir*.
-
-    Args:
-        x8_dir:  Directory containing x8 LR PNG images.
-        x16_dir: Destination directory for the generated x16 images.
-                 Created if it does not exist.
-    """
     x16_dir.mkdir(parents=True, exist_ok=True)
     x8_paths = sorted(x8_dir.glob("*.png"))
     if not x8_paths:
@@ -49,8 +43,8 @@ def _process_split(x8_dir: Path, x16_dir: Path) -> None:
         cv2.imwrite(str(x16_dir / new_name), img_half)
 
 
+# Entry point: parse args, then generate x16 LR images for both splits.
 def main():
-    """Entry point: parse args, then generate x16 LR images for both splits."""
     p = argparse.ArgumentParser(
         description="Prepare DIV2K x16 LR images for Experiment C (GAN / SwinIR / deep unfolding)"
     )

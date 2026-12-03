@@ -5,24 +5,13 @@ import torch.nn as nn
 from torchvision.models import vgg19, VGG19_Weights
 
 
+# Frozen VGG19 feature-space loss for perceptual similarity: L1 distance between
+# VGG19 feature maps of the SR and HR images. layer is the last (0-indexed)
+# vgg19.features layer to use; 35 = relu5_4 (ESRGAN/Real-ESRGAN default), shallower
+# layers capture texture, deeper layers higher-level content.
+# Pre-download weights on the lab machine with:
+#   python -c "from torchvision.models import vgg19, VGG19_Weights; vgg19(weights=VGG19_Weights.IMAGENET1K_V1)"
 class VGGPerceptualLoss(nn.Module):
-    """VGG19 feature-space loss for perceptual similarity.
-
-    Computes the L1 distance between VGG19 feature maps of the SR and HR images.
-    Frozen network (no gradient flows through it).
-
-    Layer choice:
-        Default layer=35 corresponds to relu5_4 in VGG19, a common choice in
-        SR papers (Real-ESRGAN, ESRGAN). Shallower layers capture texture;
-        deeper layers capture higher-level content.
-
-    PRE-DOWNLOADING WEIGHTS (required on lab machine):
-        python -c "from torchvision.models import vgg19, VGG19_Weights; vgg19(weights=VGG19_Weights.IMAGENET1K_V1)"
-        Weights are cached in ~/.cache/torch/hub/checkpoints/.
-
-    Args:
-        layer: Last VGG19 layer to use (0-indexed into vgg19.features).
-    """
 
     def __init__(self, layer: int = 35) -> None:
         super().__init__()
@@ -40,13 +29,7 @@ class VGGPerceptualLoss(nn.Module):
             "std", torch.tensor([0.229, 0.224, 0.225]).view(1, 3, 1, 1)
         )
 
+    # Extract VGG features from an RGB image [B, 3, H, W] in [0, 1]
+    # (output shape depends on the chosen layer).
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        """Extract VGG features from an RGB image in [0, 1].
-
-        Args:
-            x: [B, 3, H, W] float32 in [0, 1].
-
-        Returns:
-            Feature map tensor; shape depends on the chosen layer.
-        """
         return self.features((x - self.mean) / self.std)

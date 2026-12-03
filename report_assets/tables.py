@@ -1,4 +1,4 @@
-"""Booktabs-only LaTeX table generation."""
+# Booktabs-only LaTeX table generation.
 from __future__ import annotations
 
 import logging
@@ -36,8 +36,8 @@ METRIC_DIRECTIONS = {"psnr": "max", "ssim": "max", "lpips": "min"}
 TABLE_FILENAMES = ("hyperparams", "overview", "x8", "noise", "x16")
 
 
+# Load one model/scale YAML config (must be a mapping).
 def _read_config(method: str, scale: int) -> dict:
-    """Load one model/scale YAML config."""
     path = CONFIGS_DIR / f"{METHOD_CONFIG_STEMS[method]}_x{scale}.yaml"
     with path.open(encoding="utf-8") as handle:
         config = yaml.safe_load(handle)
@@ -46,21 +46,21 @@ def _read_config(method: str, scale: int) -> dict:
     return config
 
 
+# Format x8/x16 values in a compact, dependency-free LaTeX cell.
 def _shortstack(values: list[tuple[int, str]]) -> str:
-    """Format x8/x16 values in a compact, dependency-free LaTeX cell."""
     return r"\shortstack[l]{" + r"\\ ".join(
         rf"$\times{scale}$: {value}" for scale, value in values
     ) + "}"
 
 
+# Format a learning rate in compact scientific notation.
 def _learning_rate(value: float) -> str:
-    """Format a learning rate in compact scientific notation."""
     mantissa, exponent = f"{value:.1e}".split("e")
     return rf"${mantissa}\times10^{{{int(exponent)}}}$"
 
 
+# Describe the configured LR schedule.
 def _schedule(method: str, scale: int, config: dict) -> str:
-    """Describe the configured LR schedule."""
     if method == "swinir" and scale == 8:
         return "--"
     schedule = config.get("training", {}).get("lr_scheduler")
@@ -73,8 +73,8 @@ def _schedule(method: str, scale: int, config: dict) -> str:
     return str(schedule.get("type", "Configured"))
 
 
+# Describe total iterations and the GAN phase split, when applicable.
 def _iterations(method: str, config: dict) -> str:
-    """Describe total iterations and GAN phase split, when applicable."""
     training = config.get("training", {})
     if "total_iters" not in training:
         return "--"
@@ -85,8 +85,8 @@ def _iterations(method: str, config: dict) -> str:
     return f"{total:,}"
 
 
+# Describe the actual model initialisation for a scale.
 def _initialisation(method: str, scale: int, config: dict) -> str:
-    """Describe the actual model initialization for a scale."""
     model_config = config.get("model", {})
     if model_config.get("init_from"):
         return "Fine-tuned from x8"
@@ -95,8 +95,8 @@ def _initialisation(method: str, scale: int, config: dict) -> str:
     return "From scratch"
 
 
+# Derive the LR patch size from the configured HR patch and scale.
 def _lr_patch_size(config: dict) -> str:
-    """Derive the LR patch size from the configured HR patch and scale."""
     dataset = config.get("dataset", {})
     patch_size = dataset.get("patch_size")
     scale = dataset.get("scale")
@@ -105,8 +105,8 @@ def _lr_patch_size(config: dict) -> str:
     return str(int(patch_size) // int(scale))
 
 
+# Describe the optimizer used by the training implementation.
 def _optimizer(method: str, scale: int) -> str:
-    """Describe the optimizer used by the training implementation."""
     if method == "swinir" and scale == 8:
         return "Pretrained (no training)"
     if method == "gan":
@@ -114,8 +114,8 @@ def _optimizer(method: str, scale: int) -> str:
     return "Adam"
 
 
+# Format one or two configured learning rates (GAN has separate G and D rates).
 def _learning_rate_cell(method: str, config: dict) -> str:
-    """Format one or two configured learning rates."""
     training = config.get("training", {})
     if method == "gan":
         return (
@@ -127,8 +127,8 @@ def _learning_rate_cell(method: str, config: dict) -> str:
     return _learning_rate(float(training["learning_rate"]))
 
 
+# Describe the training objective (loss) from the config.
 def _loss(method: str, config: dict, scale: int) -> str:
-    """Describe the training objective from config and training code."""
     if method == "swinir" and scale == 8:
         return "Pretrained (no training)"
     if method != "gan":
@@ -140,8 +140,8 @@ def _loss(method: str, config: dict, scale: int) -> str:
     )
 
 
+# Write the paired-scale (x8/x16) training-settings table for the three learned methods.
 def write_hyperparameters(output_dir: Path = TABLES_DIR) -> Path:
-    """Write paired-scale training settings for the three learned methods."""
     output_dir.mkdir(parents=True, exist_ok=True)
     rows = (
         "Initialisation",
@@ -194,8 +194,8 @@ def write_hyperparameters(output_dir: Path = TABLES_DIR) -> Path:
     return path
 
 
+# Count all model parameters (in millions) via sum(p.numel()) for each method and scale.
 def _parameter_counts() -> dict[str, dict[int, float]]:
-    """Count all model parameters using sum(p.numel()) for each scale."""
     from src.models import build_model
 
     counts: dict[str, dict[int, float]] = {}
@@ -211,8 +211,8 @@ def _parameter_counts() -> dict[str, dict[int, float]]:
     return counts
 
 
+# Write the overview table: model paradigms and x8/x16 parameter counts.
 def write_overview(output_dir: Path = TABLES_DIR) -> Path:
-    """Write model paradigms and x8/x16 parameter counts."""
     output_dir.mkdir(parents=True, exist_ok=True)
     counts = _parameter_counts()
     lines = [
@@ -234,8 +234,8 @@ def write_overview(output_dir: Path = TABLES_DIR) -> Path:
     return path
 
 
+# Shade a LaTeX cell green for the best value and red for the worst.
 def _shade_cell(value: float, best: float, worst: float, text: str) -> str:
-    """Shade a LaTeX cell according to the metric's best/worst direction."""
     best_match = value == best
     worst_match = value == worst
     if best_match and worst_match:
@@ -249,8 +249,8 @@ def _shade_cell(value: float, best: float, worst: float, text: str) -> str:
     return rf"\cellcolor{{{color}}}{{{text}}}"
 
 
+# Format a metric to the report's per-metric decimal precision.
 def _format_metric(value: float, metric: str) -> str:
-    """Format a metric according to the report's precision."""
     return f"{value:.{TABLE_METRIC_DECIMALS[metric]}f}"
 
 
@@ -260,7 +260,7 @@ def _metric_row(
     metric: str,
     include_std: bool,
 ) -> dict[str, tuple[float, str]]:
-    """Build formatted metric cells and their underlying values."""
+    # Build per-method (value, shaded-LaTeX-cell) pairs for one condition and metric.
     summaries = {
         method: runs[(method, condition)].summary(metric)
         for method in TABLE_METHOD_ORDER
@@ -297,7 +297,7 @@ def write_x8_table(
     runs: Mapping[tuple[str, str], RunMetrics],
     output_dir: Path = TABLES_DIR,
 ) -> Path:
-    """Write x8 mean ± standard-deviation metrics over the test images."""
+    # Write the x8 table: mean +/- standard-deviation metrics over the test images.
     output_dir.mkdir(parents=True, exist_ok=True)
     metric_rows = {
         metric: _metric_row(runs, "x8", metric, include_std=True)
@@ -322,7 +322,7 @@ def write_noise_table(
     runs: Mapping[tuple[str, str], RunMetrics],
     output_dir: Path = TABLES_DIR,
 ) -> Path:
-    """Write mean metrics for each of the three x8 noise levels."""
+    # Write the noise table: mean metrics for each of the three x8 noise levels.
     output_dir.mkdir(parents=True, exist_ok=True)
     lines = [
         r"\begin{tabular}{lccc ccc ccc}",
@@ -350,8 +350,8 @@ def write_noise_table(
     return path
 
 
+# Describe the x16 adaptation (fine-tuned vs retrained) from the checked-in configs.
 def _adaptation(method: str) -> str:
-    """Describe x16 adaptation from the checked-in model configs."""
     if method == "bicubic":
         return "--"
     config = _read_config(method, 16)
@@ -364,7 +364,7 @@ def write_x16_table(
     runs: Mapping[tuple[str, str], RunMetrics],
     output_dir: Path = TABLES_DIR,
 ) -> Path:
-    """Write x8/x16 metric comparisons and the x16 adaptation type."""
+    # Write the x16 table: x8/x16 metric comparisons plus each method's adaptation type.
     output_dir.mkdir(parents=True, exist_ok=True)
     values = {
         (condition, metric): _metric_row(runs, condition, metric, include_std=False)
@@ -397,7 +397,7 @@ def write_all_tables(
     runs: Mapping[tuple[str, str], RunMetrics],
     output_dir: Path = TABLES_DIR,
 ) -> list[Path]:
-    """Write all five report tables."""
+    # Write all five report tables.
     paths = [
         write_hyperparameters(output_dir),
         write_overview(output_dir),
@@ -415,7 +415,7 @@ def write_named_table(
     runs: Mapping[tuple[str, str], RunMetrics],
     output_dir: Path = TABLES_DIR,
 ) -> Path:
-    """Write one named report table."""
+    # Write one named report table (hyperparams/overview/x8/noise/x16).
     writers = {
         "hyperparams": lambda: write_hyperparameters(output_dir),
         "overview": lambda: write_overview(output_dir),

@@ -11,17 +11,9 @@ _REGISTRY = {
 }
 
 
+# Instantiate a model by name ("deep_unfolding"/"gan"/"swinir"/"bicubic")
+# from the model: section of a config. Returns an nn.Module with infer(lr, scale).
 def build_model(name: str, model_cfg: dict):
-    """Instantiate a model by name from the ``model`` section of a config.
-
-    Args:
-        name:      One of ``"deep_unfolding"``, ``"gan"``, ``"swinir"``,
-                   or ``"bicubic"``.
-        model_cfg: The ``model:`` dict from the YAML config.
-
-    Returns:
-        An ``nn.Module`` with an ``infer(lr, scale)`` method.
-    """
     name = name.lower()
     if name not in _REGISTRY:
         raise ValueError(
